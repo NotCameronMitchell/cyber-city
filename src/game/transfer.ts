@@ -76,6 +76,14 @@ export interface TransferHeader {
   bytes: number;
   /** FNV-1a 32-bit hash of the save JSON's UTF-8 bytes, 8 hex digits. */
   sum: string;
+  /**
+   * FNV-1a 32-bit hash of the payload as written: the base64 text with its line breaks removed, 8 hex digits
+   * ("gzip-b64" only). `sum` checks the unpacked JSON, but a changed payload character can still unpack to the same
+   * JSON (a back-reference's distance moved onto identical bytes, the gzip header's time field, the last character's
+   * spare bits): this catches every single changed character. A file without it (an earlier build of this update)
+   * is checked by `sum` alone.
+   */
+  zsum?: string;
 }
 
 export interface CityFile {
@@ -176,6 +184,7 @@ export async function buildCityFile(saveJson: string, data: SaveData, opts: { no
     enc: z === null ? 'json' : 'gzip-b64',
     bytes: saveJson.length,
     sum: fnv1a(saveJson),
+    ...(z === null ? {} : { zsum: fnv1a(z) }),
   };
   const body = z === null ? saveJson : wrap(z);
   const text = `${TRANSFER_MAGIC} ${TRANSFER_FORMAT}\n${JSON.stringify(header)}\n${body}\n`;
@@ -361,6 +370,8 @@ async function readUnsafe(input: string | Blob | ArrayBuffer | Uint8Array): Prom
     json = body.trim();
     if (new TextEncoder().encode(json).length > UNPACKED_MAX_BYTES) return fail('damaged');
   } else {
+    // The payload as written, before it is unpacked: one changed character anywhere fails here.
+    if (head.zsum !== undefined && head.zsum !== fnv1a(body.replace(/\s+/g, ''))) return fail('damaged');
     const packed = b64Bytes(body);
     if (!packed) return fail('damaged');
     const raw = await gunzipCapped(packed, UNPACKED_MAX_BYTES);
@@ -412,6 +423,7 @@ async function readUnsafe(input: string | Blob | ArrayBuffer | Uint8Array): Prom
     enc,
     bytes: json.length,
     sum: String(h.sum),
+    ...(enc === 'gzip-b64' && typeof h.zsum === 'string' ? { zsum: h.zsum } : {}),
   };
   return { ok: true, header, save, json };
 }

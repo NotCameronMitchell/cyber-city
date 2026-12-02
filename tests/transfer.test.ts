@@ -320,14 +320,34 @@ describe('§13.8 items 3 and 4: encodings, line ends and re-wrapping', () => {
       `${lines[0]}\r\n${lines[1]}\r\n${rewrap(100).replace(/\n/g, '\r\n')}`,
     ];
     for (const v of variants) expect(okRead(await readCityFile(v)).json).toBe(json);
-    // One changed payload character (inside the gzip body): the checksum or the gzip check fails.
-    for (const at of [40, Math.floor(b64.length / 2), b64.length - 12]) {
-      const c = b64[at] === 'A' ? 'B' : 'A';
-      const bad = `${lines[0]}\n${lines[1]}\n${b64.slice(0, at)}${c}${b64.slice(at + 1)}\n`;
-      const r = await readCityFile(bad);
-      expect(r.ok, `char ${at}`).toBe(false);
-      if (!r.ok) expect(r.error).toBe('damaged');
+    // One changed payload character, anywhere, fails as damaged: the header's `zsum` covers the payload as written.
+    // Some single changes unpack to the very same JSON, so the gzip check and `sum` alone let them through: the gzip
+    // header's time field (characters 5-12), a back-reference's distance moved onto identical bytes (data-dependent,
+    // the old flake) and the last character's spare bits. Every one of those is in the sweep below.
+    expect(file.header.zsum).toBe(fnv1a(b64));
+    const change = (at: number, c: string) => `${lines[0]}\n${lines[1]}\n${b64.slice(0, at)}${c}${b64.slice(at + 1)}\n`;
+    const padAt = b64.replace(/=+$/, '').length - 1;
+    const sweep = new Set<number>([0, 4, 5, 6, 8, 9, 12, 40, Math.floor(b64.length / 2), b64.length - 12, padAt]);
+    for (let at = 0; at < b64.length; at += 53) sweep.add(at);
+    for (const at of sweep) {
+      for (const c of ['A', 'B', 'g', '/']) {
+        if (b64[at] === c) continue;
+        const r = await readCityFile(change(at, c));
+        expect(r.ok, `char ${at} → ${c}`).toBe(false);
+        if (!r.ok) expect(r.error, `char ${at} → ${c}`).toBe('damaged');
+      }
     }
+    // The witnesses: these changes leave the unpacked JSON as it was (so only `zsum` can catch them).
+    const sameJson = async (text: string) => {
+      const { zsum: _z, ...head } = JSON.parse(lines[1]) as Record<string, unknown>;
+      const r = await readCityFile(text.replace(lines[1], JSON.stringify(head)));
+      return r.ok && r.json === json;
+    };
+    expect(await sameJson(change(6, b64[6] === 'A' ? 'B' : 'A'))).toBe(true);
+    if (b64.endsWith('=') && 'AEIMQUYcgkosw048'.includes(b64[padAt])) expect(await sameJson(change(padAt, String.fromCharCode(b64.charCodeAt(padAt) + 1)))).toBe(true);
+    // A file from an earlier build of this update (no `zsum`) still reads, checked by `sum`.
+    const { zsum: _old, ...oldHead } = JSON.parse(lines[1]) as Record<string, unknown>;
+    expect(okRead(await readCityFile(`${lines[0]}\n${JSON.stringify(oldHead)}\n${lines.slice(2).join('\n')}\n`)).json).toBe(json);
     // In a json file one changed character fails the sum.
     const plain = await buildCityFile(json, g.exportCity()!.data, { compress: false });
     const r = await readCityFile(plain.text.replace('"tick":400', '"tick":401'));
