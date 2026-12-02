@@ -453,11 +453,21 @@ export function fileFacts(r: Extract<ReadResult, { ok: true }>): FileFacts {
   };
 }
 
-/** How the file's city relates to the one on this device (§13.1): another city, a newer, older or the same copy. */
+/**
+ * How the file's city relates to the one on this device (§13.1): another city, a newer, older or the same copy. The
+ * same seed and day on another region is a grown copy, not the same one: growing is one way and adds no day, so the
+ * 5×5 copy is the newer of the two (a 3×3 file over its grown city is the older copy, with its amber line).
+ */
 export type SameCity = 'other' | 'newer' | 'older' | 'same';
-export function sameCity(file: { seed: number; day: number }, current: { seed: number; day: number } | null): SameCity {
+export function sameCity(
+  file: { seed: number; day: number; region?: number },
+  current: { seed: number; day: number; region?: number } | null,
+): SameCity {
   if (!current || file.seed >>> 0 !== current.seed >>> 0) return 'other';
-  return file.day > current.day ? 'newer' : file.day < current.day ? 'older' : 'same';
+  if (file.day !== current.day) return file.day > current.day ? 'newer' : 'older';
+  const fr = file.region ?? 3;
+  const cr = current.region ?? fr;
+  return fr === cr ? 'same' : fr > cr ? 'newer' : 'older';
 }
 
 // ── Export platform choice (§13.5) ──────────────────────────────────────────

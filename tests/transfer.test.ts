@@ -567,6 +567,23 @@ describe('§13.8 item 10: the same city', () => {
     expect(newer.same).toBe('newer');
     expect(newer.lines.map((l) => l.text)).toContain('A newer copy of Neon Bay: MAR 2093 (this device: SEP 2092).');
     expect(newer.action?.label).toBe('Replace city');
+    // A grown copy on the same day is not the same copy: growing adds no day, so the 5×5 file is the newer one and
+    // a 3×3 file over its grown city is the older one. Both lines name the regions, since the dates match.
+    expect(sameCity({ seed: 7, day: 600, region: 5 }, { seed: 7, day: 600, region: 3 })).toBe('newer');
+    expect(sameCity({ seed: 7, day: 600, region: 3 }, { seed: 7, day: 600, region: 5 })).toBe('older');
+    expect(sameCity({ seed: 7, day: 600, region: 5 }, { seed: 7, day: 600, region: 5 })).toBe('same');
+    expect(sameCity({ seed: 7, day: 590, region: 5 }, { seed: 7, day: 600, region: 3 })).toBe('older');
+    const onRegion = (region: 3 | 5, mine: 3 | 5) =>
+      importPreview({ ...facts, day: 600, region, total: region * region }, previewCtx(g, { current: { name: 'Neon Bay', seed: 2091, day: 600, keeps: true, region: mine } }));
+    const grown = onRegion(5, 3);
+    expect(grown.same).toBe('newer');
+    expect(grown.lines.map((l) => l.text)).toContain('A newer copy of Neon Bay: 01 SEP 2092 · 5×5 (this device: 01 SEP 2092 · 3×3).');
+    expect(grown.action?.label).toBe('Replace city');
+    const ungrown = onRegion(3, 5);
+    expect(ungrown.same).toBe('older');
+    expect(ungrown.lines.find((l) => l.kind === 'warn')?.text).toBe('This copy is older than the one on this device: 01 SEP 2092 · 3×3 (this device: 01 SEP 2092 · 5×5).');
+    expect(ungrown.action?.label).toBe('Replace with older copy');
+    expect(onRegion(5, 5).action).toBeNull();
     // Another city: the replace line names both, with the Previous city it replaces.
     expect(sameCity({ seed: 1, day: 5 }, { seed: 2, day: 5 })).toBe('other');
     const other = importPreview({ ...facts, seed: 99 }, previewCtx(g, { current: { name: 'Harbor Nine', seed: 2091, day: 600, keeps: true }, backup: 'Old Lanthorn' }));

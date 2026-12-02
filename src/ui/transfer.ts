@@ -141,7 +141,7 @@ export function isAppleMobile(nav: { userAgent?: string; platform?: string; maxT
 
 export interface PreviewContext {
   /** The city on this device (null on a first launch with nothing to replace, and while `blocked`). */
-  current: { name: string; seed: number; day: number; keeps: boolean } | null;
+  current: { name: string; seed: number; day: number; keeps: boolean; region?: 3 | 5 } | null;
   /**
    * This device holds a newer build's city (saveBlocked): the city in memory is a stand-in, but the import still
    * replaces the stored newer city (kept aside in `.future`, §13.4 step 5), so it keeps its confirm.
@@ -192,8 +192,11 @@ export function importPreview(f: FileFacts, c: PreviewContext): ImportPreview {
         const swap = c.backup ? ` (replacing ${c.backup} there)` : '';
         lines.push({ text: `This replaces your current city, ${name}. It moves to Previous city${swap}.`, kind: 'info' });
       } else lines.push({ text: `This replaces your current city, ${name}.`, kind: 'info' });
-      // Dates as the HUD writes them; within one month, to the day, so the two never read alike.
-      const [a, b] = tickDate(f.day) === tickDate(c.current.day) ? [tickDay(f.day), tickDay(c.current.day)] : [tickDate(f.day), tickDate(c.current.day)];
+      // Dates as the HUD writes them; within one month, to the day, so the two never read alike. A grown copy (or the
+      // 3×3 copy of a grown city) names both regions, since its date can match this device's.
+      let [a, b] = tickDate(f.day) === tickDate(c.current.day) ? [tickDay(f.day), tickDay(c.current.day)] : [tickDate(f.day), tickDate(c.current.day)];
+      const cr = c.current.region;
+      if (cr && cr !== f.region) [a, b] = [`${a} · ${f.region}×${f.region}`, `${b} · ${cr}×${cr}`];
       if (same === 'newer') lines.push({ text: `A newer copy of ${f.city}: ${a} (this device: ${b}).`, kind: 'good' });
       else if (same === 'older') lines.push({ text: `This copy is older than the one on this device: ${a} (this device: ${b}).`, kind: 'warn' });
     }
@@ -647,7 +650,7 @@ export class TransferUI {
     // The city this replaces: the one in play (from the menu), or the title's city when it has any progress. While
     // saveBlocked the city in memory is a stand-in (the newer one stays kept aside in `.future`, §13.4).
     const keeps = game.hasProgress;
-    const current = !game.saveBlocked && (this.imFrom === 'menu' || keeps) ? { name: w.cityName, seed: w.seed, day: w.tick, keeps } : null;
+    const current = !game.saveBlocked && (this.imFrom === 'menu' || keeps) ? { name: w.cityName, seed: w.seed, day: w.tick, keeps, region: w.region === 5 ? (5 as const) : (3 as const) } : null;
     const facts = fileFacts(r);
     const view = importPreview(facts, {
       current,
