@@ -55,21 +55,26 @@ interface WaitingToast {
 }
 
 /**
- * Carry 54: how far (px, down) the toast column moves so it never covers an open modal dialog's head. Toasts that clear
- * the dialog stay put; else they go just below it; when the dialog fills the height (Settings on a phone) they sit over
- * its foot (its body scrolls), never over its title and close button. Pure (rects in, offset out) for the tests.
+ * Carry 54: how far (px) the toast column moves so it never covers an open modal dialog's head. `toasts` is the column's
+ * top and height, its centre line and its widest toast. Toasts that clear the dialog stay put; else they go just below
+ * it; when the dialog fills the height they go beside it where the window is wide enough (a PC), else over its foot
+ * (Settings on a phone: its body scrolls), never over its title and close button. Pure (rects in, offset out).
  */
 export function toastShift(
-  toasts: { readonly top: number; readonly height: number },
-  dialog: { readonly top: number; readonly bottom: number },
+  toasts: { readonly top: number; readonly height: number; readonly centre: number; readonly width: number },
+  dialog: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number },
+  viewW: number,
   viewH: number,
   gap = 8,
-): number {
-  const bottom = toasts.top + toasts.height;
-  if (toasts.height <= 0 || bottom + gap <= dialog.top || toasts.top >= dialog.bottom + gap) return 0;
+): { dx: number; dy: number } {
+  const { top, height, centre, width } = toasts;
+  if (height <= 0 || top + height + gap <= dialog.top || top >= dialog.bottom + gap) return { dx: 0, dy: 0 };
+  if (centre + width / 2 + gap <= dialog.left || centre - width / 2 >= dialog.right + gap) return { dx: 0, dy: 0 };
   const below = dialog.bottom + gap;
-  if (below + toasts.height <= viewH - gap) return Math.round(below - toasts.top);
-  return Math.round(Math.max(0, dialog.bottom - gap - toasts.height - toasts.top));
+  if (below + height <= viewH - gap) return { dx: 0, dy: Math.round(below - top) };
+  if (dialog.right + gap + width <= viewW - gap) return { dx: Math.round(dialog.right + gap + width / 2 - centre), dy: 0 };
+  if (dialog.left - gap - width >= gap) return { dx: Math.round(dialog.left - gap - width / 2 - centre), dy: 0 };
+  return { dx: 0, dy: Math.round(Math.max(0, dialog.bottom - gap - height - top)) };
 }
 
 export class Toasts {

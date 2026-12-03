@@ -81,34 +81,50 @@ describe('carry 52: a mouse never drags a story surface shut on the desktop layo
 // ── carry 54: toasts below an open dialog ───────────────────────────────────
 
 describe('carry 54: toasts never cover an open dialog head', () => {
-  const toasts = { top: 60, height: 48 }; // under the pill, at the top of a 390×844 phone
+  // Under the pill at the top of a 390×844 phone: the column's centre line and its widest toast.
+  const toasts = { top: 60, height: 48, centre: 195, width: 340 };
+  const box = (top: number, bottom: number, left = 20, right = 370) => ({ top, bottom, left, right });
 
   it('toasts that clear the dialog stay where they are', () => {
-    expect(toastShift(toasts, { top: 200, bottom: 600 }, 844)).toBe(0);
-    expect(toastShift({ top: 60, height: 0 }, { top: 20, bottom: 820 }, 844)).toBe(0); // nothing showing
+    expect(toastShift(toasts, box(200, 600), 390, 844)).toEqual({ dx: 0, dy: 0 });
+    expect(toastShift({ ...toasts, height: 0 }, box(20, 820), 390, 844)).toEqual({ dx: 0, dy: 0 }); // nothing showing
+    // A PC: a narrow dialog the toasts already pass beside.
+    expect(toastShift({ top: 70, height: 48, centre: 300, width: 300 }, box(20, 880, 600, 1040), 1440, 900)).toEqual({ dx: 0, dy: 0 });
   });
 
   it('a centred dialog over them: the toasts go just below it', () => {
     // A Grow confirm, 300 px tall, centred on 844.
-    const d = { top: 272, bottom: 572 };
-    expect(toastShift({ top: 280, height: 48 }, d, 844)).toBe(572 + 8 - 280);
+    expect(toastShift({ ...toasts, top: 280 }, box(272, 572), 390, 844)).toEqual({ dx: 0, dy: 572 + 8 - 280 });
     // Settings, tall but not full height: below it.
-    const s = { top: 40, bottom: 700 };
-    const dy = toastShift(toasts, s, 844);
-    expect(toasts.top + dy).toBe(708);
-    expect(toasts.top + dy + toasts.height).toBeLessThanOrEqual(844 - 8);
+    const s = toastShift(toasts, box(40, 700), 390, 844);
+    expect(s.dx).toBe(0);
+    expect(toasts.top + s.dy).toBe(708);
   });
 
-  it('a dialog that fills the height (Settings on a phone, 844×390 landscape): over its foot, never its head', () => {
-    for (const [d, viewH] of [
-      [{ top: 14, bottom: 830 }, 844],
-      [{ top: 14, bottom: 376 }, 390],
+  it('a dialog that fills the height on a phone (390×844, 844×390): over its foot, never its head', () => {
+    for (const [d, w, h] of [
+      [box(14, 830), 390, 844],
+      [box(14, 376, 202, 642), 844, 390],
     ] as const) {
-      const dy = toastShift(toasts, d, viewH);
-      const top = toasts.top + dy;
+      const s = toastShift({ ...toasts, centre: w / 2 }, d, w, h);
+      const top = toasts.top + s.dy;
+      expect(s.dx).toBe(0);
       expect(top + toasts.height).toBe(d.bottom - 8);
       expect(top).toBeGreaterThan(d.top + 120); // well clear of the title row and its close button
     }
+  });
+
+  it('a dialog that fills the height on a PC (1440×900): beside it, at the same height', () => {
+    const t = { top: 70, height: 40, centre: 720, width: 330 };
+    const d = box(26, 873, 500, 940);
+    const s = toastShift(t, d, 1440, 900);
+    expect(s.dy).toBe(0);
+    expect(t.centre + s.dx - t.width / 2).toBe(940 + 8);
+    expect(t.centre + s.dx + t.width / 2).toBeLessThanOrEqual(1440 - 8);
+    // 1024×768: no room beside a 440 px dialog for a 330 px toast on the right, but there is on neither side: the foot.
+    const n = toastShift({ ...t, centre: 512 }, box(20, 760, 292, 732), 1024, 768);
+    expect(n.dx).toBe(0);
+    expect(70 + n.dy + 40).toBe(752);
   });
 });
 

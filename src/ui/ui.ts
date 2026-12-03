@@ -91,7 +91,8 @@ export class UI {
   private readonly topStack: HTMLElement;
   /** The renderer's life items this frame (carry 50: main.ts wires it; the FPS readout prints them). */
   lifeMs: (() => LifeMs) | null = null;
-  /** The toast column's offset below an open dialog (carry 54), px. */
+  /** The toast column's offset clear of an open dialog (carry 54), px. */
+  private toastDx = 0;
   private toastDy = 0;
   /** Watch: the camera glides to this tile (the Spaceport pad) until it arrives or the player grabs the map. */
   private glide: { x: number; y: number } | null = null;
@@ -945,24 +946,28 @@ export class UI {
 
   /**
    * Carry 54: toasts never cover an open modal dialog's head (a toast after Grow from Settings covered its top rows).
-   * Reads two rects a frame, and only while a modal dialog and a toast are both up; otherwise nothing moves.
+   * Reads the rects only while a modal dialog and a toast are both up; otherwise nothing moves.
    */
   private clearDialog(): void {
     const dlg = this.modals.top;
     const el = this.toasts.el;
     if (!dlg || !el.firstElementChild) {
-      if (this.toastDy) {
-        this.toastDy = 0;
+      if (this.toastDx || this.toastDy) {
+        this.toastDx = this.toastDy = 0;
         el.style.transform = '';
       }
       return;
     }
     const t = el.getBoundingClientRect();
     const d = dlg.getBoundingClientRect();
-    const dy = toastShift({ top: t.top - this.toastDy, height: t.height }, d, this.root.clientHeight || window.innerHeight);
-    if (dy === this.toastDy) return;
-    this.toastDy = dy;
-    el.style.transform = dy ? `translateY(${dy}px)` : '';
+    let width = 0;
+    for (const c of el.children) width = Math.max(width, (c as HTMLElement).offsetWidth);
+    const at = { top: t.top - this.toastDy, height: t.height, centre: (t.left + t.right) / 2 - this.toastDx, width };
+    const s = toastShift(at, d, this.root.clientWidth || window.innerWidth, this.root.clientHeight || window.innerHeight);
+    if (s.dx === this.toastDx && s.dy === this.toastDy) return;
+    this.toastDx = s.dx;
+    this.toastDy = s.dy;
+    el.style.transform = s.dx || s.dy ? `translate(${s.dx}px, ${s.dy}px)` : '';
   }
 
   private refreshHud(): void {

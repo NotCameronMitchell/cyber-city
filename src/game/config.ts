@@ -591,7 +591,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   floodwatch: {
     type: 'floodwatch',
     name: 'Floodwatch Station',
-    desc: 'Tide gauges, pumps and flood barriers. Stops king tides and floodplain limits.',
+    desc: 'Tide gauges and barriers. Stops king tides and floodplain limits; halves outages nearby.',
     meta: '2×2 · flood safety',
     category: 'services',
     size: 2,
