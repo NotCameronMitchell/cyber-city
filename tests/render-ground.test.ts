@@ -216,9 +216,6 @@ describe('overlays and previews (§7.3, §7.5)', () => {
   it('wealth (with pips), noise, traffic, power and services build and draw cleanly', () => {
     const w = new M.World(5, undefined, undefined, 1);
     scene(w);
-    // The shared mock has no createImageData; the overlay needs one ImageData per layer.
-    const proto = Object.getPrototypeOf(mockContext()) as Record<string, unknown>;
-    proto.createImageData ??= (cw: number, ch: number) => ({ data: new Uint8ClampedArray(cw * ch * 4), width: cw, height: ch });
     const layer = new M.overlay.OverlayLayer();
     const b = { x0: 0, y0: 0, x1: N - 1, y1: N - 1 };
     const v = { x0: -1e5, y0: -1e5, x1: 1e5, y1: 1e5 };

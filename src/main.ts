@@ -70,6 +70,7 @@ function start(data?: unknown): void {
   const renderer = new Renderer(canvas, game, camera);
   const input = new InputController(canvas, game, camera);
   const ui = new UI(root, game, camera);
+  ui.lifeMs = () => renderer.lifeMs(); // the FPS readout's life line (carry 50)
   const audio = new AudioEngine(game);
 
   // ── Start screen ──────────────────────────────────────────────────────────
@@ -88,6 +89,13 @@ function start(data?: unknown): void {
     unreadable: stored === 'unreadable' && !restored && !blocked,
     save: () => saveNow('menu'),
   });
+
+  // §13.4 step 2 (carry 51): a confirmed import also lets go of the outgoing city's render caches before it is built.
+  const makeRoom = ui.transfer.hooks.makeRoom;
+  ui.transfer.hooks.makeRoom = () => {
+    makeRoom?.();
+    renderer.dropCaches();
+  };
 
   (window as any).cc = { game, camera, renderer, input, ui, audio, start: title };
   // No snapshot of a first-launch title that was never left: the next load must not offer Continue for it.

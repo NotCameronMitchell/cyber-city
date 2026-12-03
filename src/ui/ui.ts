@@ -38,7 +38,7 @@ import { Dock } from './dock';
 import { buzz, h, setClass, setHidden } from './dom';
 import { icon } from './icons';
 import { SpirePicker } from './pickers';
-import { ActionPill, FpsMeter, MilestoneBanner, payoffToast, Toasts } from './feedback';
+import { ActionPill, FpsMeter, MilestoneBanner, payoffToast, Toasts, toastShift, type LifeMs } from './feedback';
 import { gridLink } from './grid';
 import { Hud } from './hud';
 import { InspectSheet } from './inspect';
@@ -89,6 +89,10 @@ export class UI {
   private readonly tips: Tips;
   /** Action pill + toasts, at the top. The pill steps aside while a full-screen story surface is up. */
   private readonly topStack: HTMLElement;
+  /** The renderer's life items this frame (carry 50: main.ts wires it; the FPS readout prints them). */
+  lifeMs: (() => LifeMs) | null = null;
+  /** The toast column's offset below an open dialog (carry 54), px. */
+  private toastDy = 0;
   /** Watch: the camera glides to this tile (the Spaceport pad) until it arrives or the player grabs the map. */
   private glide: { x: number; y: number } | null = null;
   private readonly budget: BudgetPanel;
@@ -251,6 +255,7 @@ export class UI {
     };
     this.story.onChange = () => this.syncCoach();
     this.story.onView = () => this.dock.syncCategories();
+    this.story.onReadFrom = (from) => this.panels.readFrom(from);
 
     this.dock.onTrayChange = () => this.syncCoach();
     this.coach.onChange = () => this.syncCoach();
@@ -938,6 +943,28 @@ export class UI {
     if (cam.x === bx && cam.y === by) this.glide = null;
   }
 
+  /**
+   * Carry 54: toasts never cover an open modal dialog's head (a toast after Grow from Settings covered its top rows).
+   * Reads two rects a frame, and only while a modal dialog and a toast are both up; otherwise nothing moves.
+   */
+  private clearDialog(): void {
+    const dlg = this.modals.top;
+    const el = this.toasts.el;
+    if (!dlg || !el.firstElementChild) {
+      if (this.toastDy) {
+        this.toastDy = 0;
+        el.style.transform = '';
+      }
+      return;
+    }
+    const t = el.getBoundingClientRect();
+    const d = dlg.getBoundingClientRect();
+    const dy = toastShift({ top: t.top - this.toastDy, height: t.height }, d, this.root.clientHeight || window.innerHeight);
+    if (dy === this.toastDy) return;
+    this.toastDy = dy;
+    el.style.transform = dy ? `translateY(${dy}px)` : '';
+  }
+
   private refreshHud(): void {
     this.hud.refresh();
     this.ticker.refreshDate();
@@ -953,12 +980,13 @@ export class UI {
     this.syncSkyAvoid();
     // A chapter title, Charter Night or the ending covers the map: a plan waiting for ✓ waits behind it.
     setClass(this.topStack, 'is-story', this.story.fullscreen);
-    this.fps.update(dt, this.game.settings.showFps, this.game.sim.resting | 0);
+    this.fps.update(dt, this.game.settings.showFps, this.game.sim.resting | 0, this.game.settings.showFps ? this.lifeMs?.() : null);
     this.ticker.update(performance.now());
     this.inspect.update(dt);
     this.story.update(dt);
     this.banner.update();
     this.toasts.flush();
+    this.clearDialog();
     this.tips.update(dt);
     this.updateGlide(dt);
     this.cityMap.update();

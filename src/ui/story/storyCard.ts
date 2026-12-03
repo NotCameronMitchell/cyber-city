@@ -31,7 +31,7 @@ import type { UIContext } from '../context';
 import { esc, h, prefersReducedMotion, replayClass, setClass, setHidden, setHtml, setStyle, setText } from '../dom';
 import { MINUS } from '../format';
 import { icon } from '../icons';
-import { longPress, swipeDown } from './gesture';
+import { longPress, mouseOnDesk, swipeDown } from './gesture';
 import { hintSummary } from './hints';
 import { TIER_COLOR, TIER_WORD, factionColor, factionName, factionSigil, sigilImg, speakerMark } from './sigils';
 
@@ -164,7 +164,7 @@ export class StoryCard {
     this.el.addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       // The side panel sits beside the map: nothing to peek at with a mouse (§14.1).
-      if (this.ctx.desk && e.pointerType === 'mouse') return;
+      if (mouseOnDesk(e, this.ctx.desk)) return;
       window.clearTimeout(this.peekTimer);
       this.peekTimer = window.setTimeout(() => this.setPeek(true), PEEK_MS);
     });
@@ -176,7 +176,7 @@ export class StoryCard {
 
     swipeDown(this.el, {
       canStart: (t, e) =>
-        !(this.ctx.desk && e.pointerType === 'mouse') && !!this.card?.canLater && !t.closest('button') && !(this.scroll.contains(t) && this.scroll.scrollTop > 0),
+        !mouseOnDesk(e, this.ctx.desk) && !!this.card?.canLater && !t.closest('button') && !(this.scroll.contains(t) && this.scroll.scrollTop > 0),
       onSwipe: () => this.later(),
     });
   }

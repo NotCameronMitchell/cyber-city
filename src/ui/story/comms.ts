@@ -16,7 +16,7 @@ import type { FactionId, StoryView } from '../../game/story/types';
 import type { UIContext } from '../context';
 import { esc, h, setClass, setHidden, setText } from '../dom';
 import { icon } from '../icons';
-import { pressGuard, swipeDown } from './gesture';
+import { mouseOnDesk, pressGuard, swipeDown } from './gesture';
 import { MOTH_COLOR, SYSTEM_COLOR, factionColor, factionSigil, sigilImg } from './sigils';
 import { autoLabel } from './storyCard';
 
@@ -92,7 +92,11 @@ export class Comms {
     this.el.addEventListener('click', this.onClick);
     this.press = pressGuard(this.el, () => this.view && this.sync(this.view));
     swipeDown(this.el, {
-      canStart: (t) => !t.closest('button') && (!!t.closest('.cc-comms-head') || (this.tab === 'silt' && !t.closest('.cc-comms-reader'))),
+      // The side panel (§14.1): a mouse never drags COMMS shut on the desktop layout; touch keeps the swipe.
+      canStart: (t, e) =>
+        !mouseOnDesk(e, this.ctx.desk || !!this.el.closest('.cc-desk')) &&
+        !t.closest('button') &&
+        (!!t.closest('.cc-comms-head') || (this.tab === 'silt' && !t.closest('.cc-comms-reader'))),
       onSwipe: () => this.close(),
       threshold: 90,
     });

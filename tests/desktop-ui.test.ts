@@ -10,6 +10,7 @@ import {
   DOCK_BUTTON,
   DOCK_BUTTON_COMPACT,
   PANEL_GAP,
+  READ_FROM_FRAMES,
   SidePanels,
   dockCompact,
   dockRoom,
@@ -233,6 +234,7 @@ describe('SidePanels: one panel at a time (§14.1)', () => {
     const { p, s } = host();
     s.goals.open = true;
     p.update();
+    p.readFrom('goals'); // StoryUI.openMessage (Read on the drawer)
     s.goals.open = false;
     s.card.open = true;
     p.update();
@@ -265,6 +267,7 @@ describe('SidePanels: one panel at a time (§14.1)', () => {
     const { p, s } = host();
     s.comms.open = true;
     p.update();
+    p.readFrom('comms'); // the waiting row in COMMS
     s.comms.open = false;
     s.card.open = true;
     p.update();
@@ -278,6 +281,81 @@ describe('SidePanels: one panel at a time (§14.1)', () => {
     expect(p.closeCurrent()).toBe(true);
     expect(s.comms.open).toBe(false);
     expect(p.current).toBeNull();
+  });
+
+  it('carry 53: the read-from hint is explicit; a card that merely arrives as the drawer closes shows no Back', () => {
+    const { p, s } = host();
+    s.goals.open = true;
+    p.update();
+    // The player closes the drawer; a card arrives in the same frame on its own (no Read).
+    s.goals.open = false;
+    s.card.open = true;
+    p.update();
+    expect(p.current).toBe('card');
+    expect(p.nested).toBe(false);
+    expect(p.ret).toBeNull();
+    s.card.open = false;
+    p.update();
+    expect(s.goals.reopened).toBe(0);
+    expect(p.current).toBeNull();
+  });
+
+  it('carry 53: the hint waits a few frames for a card that opens late, and lapses (or yields) when none comes', () => {
+    // Read from COMMS: the sheet closes now, the card opens two polls later. Back still returns to COMMS.
+    {
+      const { p, s } = host();
+      s.comms.open = true;
+      p.update();
+      p.readFrom('comms');
+      s.comms.open = false;
+      p.update();
+      p.update();
+      expect(p.current).toBeNull();
+      s.card.open = true;
+      p.update();
+      expect(p.current).toBe('card');
+      expect(p.nested).toBe(true);
+      expect(p.ret).toBe('comms');
+      s.card.open = false;
+      p.update();
+      expect(s.comms.reopened).toBe(1);
+      expect(p.current).toBe('comms');
+    }
+    // Nothing was waiting: the hint lapses after READ_FROM_FRAMES polls; a later card takes the panel plainly.
+    {
+      const { p, s } = host();
+      s.goals.open = true;
+      p.update();
+      p.readFrom('goals');
+      s.goals.open = false;
+      for (let k = 0; k <= READ_FROM_FRAMES; k++) p.update();
+      s.card.open = true;
+      p.update();
+      expect(p.nested).toBe(false);
+      expect(p.ret).toBeNull();
+    }
+    // Another panel opens first (the report): the hint was for a card, so it goes.
+    {
+      const { p, s } = host();
+      p.readFrom('goals');
+      s.report.open = true;
+      p.update();
+      s.report.open = false;
+      p.update();
+      s.card.open = true;
+      p.update();
+      expect(p.nested).toBe(false);
+    }
+    // Off the desktop layout the hint is never kept (phones keep their sheets as they are).
+    {
+      const { p, s } = host();
+      p.desk = false;
+      p.readFrom('goals');
+      p.desk = true;
+      s.card.open = true;
+      p.update();
+      expect(p.nested).toBe(false);
+    }
   });
 
   it('the City map replaces any panel and gives nothing back', () => {

@@ -630,10 +630,7 @@ describe('the Renderer with districts on the canvas mock (§3.9)', () => {
   it('a fast pan renders at most the per-frame chunk cap (current bucket and overview together); the underlay fills the holes', async () => {
     const { GroundCache } = await import('../src/render/ground');
     const { renderPasses, resetPasses } = await import('../src/render/passes');
-    const proto = Object.getPrototypeOf(document.createElement('canvas').getContext('2d')) as { createImageData?: unknown };
-    const had = proto.createImageData;
-    proto.createImageData ??= (cw: number, ch: number) => ({ data: new Uint8ClampedArray(cw * ch * 4), width: cw, height: ch });
-    try {
+    {
       const w = megacityWorld(5, 25, 21);
       const ctx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
       // The PC proxy (1920×1080 at its streetMinZoom 0.58) and a phone (390×844 at 0.4), a fast pan of 4–5 tiles a frame.
@@ -658,8 +655,6 @@ describe('the Renderer with districts on the canvas mock (§3.9)', () => {
         expect(renderPasses['region:underlay']).toBe(1);
       }
       expect(mockStats.errors).toEqual([]);
-    } finally {
-      if (!had) delete proto.createImageData;
     }
   });
 

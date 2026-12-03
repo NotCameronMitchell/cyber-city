@@ -17,7 +17,7 @@
 // slotAt), so input and UI never call into the renderer.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { ANNEX, DISTRICTS, districtPrice } from '../game/config';
+import { ANNEX, DISTRICTS, LOW_DETAIL, districtPrice } from '../game/config';
 import { adjacentLocked, slotNeighbours, slotRect } from '../game/districts/slots';
 import { evalCond } from '../game/story/conditions';
 import type { SlotId } from '../game/types';
@@ -71,9 +71,13 @@ export function spriteLimits(cls: DeviceKind, quality: 'low' | 'high', devicePx:
   return { capBytes: (devicePx >= 2_500_000 ? 96 : 64) * MB, budgetMs: Math.min(6, Math.max(3, 9 - Math.max(0, simMs))) };
 }
 
-/** The atlas memory budget (§3.9, §11.1): 4 MB on a handheld device and in lower detail, 8 MB on a PC. */
+/**
+ * The atlas memory budget (§3.9, §11.1): 4 MB on a handheld device, LOW_DETAIL.atlasMaxMB in lower detail (§3.11), 8 MB
+ * on a PC.
+ */
 export function atlasBudgetBytes(cls: DeviceKind, lowerDetail = false): number {
-  return (cls === 'pc' && !lowerDetail ? 8 : 4) * MB;
+  if (lowerDetail) return Math.min(LOW_DETAIL.atlasMaxMB, cls === 'pc' ? 8 : 4) * MB;
+  return (cls === 'pc' ? 8 : 4) * MB;
 }
 
 /** Device px of one slot impostor at atlas scale s (the slot's diamond plus building headroom, 4 bytes a px). */

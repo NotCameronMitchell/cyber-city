@@ -4,7 +4,7 @@
 // tall-anchor mask, the turf diff, shore sites) at most once per 250 ms each. Render cache upkeep (the 'tiles'
 // handlers and the per-frame cache refreshes) is measured and held to §11.1 with the suite's 3× slack.
 //
-// Out of scope here: art/traffic.ts' StreetTraffic.rebuild and effects.ts (WP-6, Wave 3, under the same rule).
+// StreetTraffic.rebuild and effects.ts (the life layers) are held to the same rule in tests/life-fx.test.ts (WP-6).
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game';
@@ -15,9 +15,6 @@ import { cachedMegacity } from './megacity-fixture';
 let uninstall: () => void = () => {};
 beforeAll(() => {
   uninstall = installCanvasMock();
-  // The data overlay builds an ImageData; the mock context has putImageData only.
-  const proto = Object.getPrototypeOf(document.createElement('canvas').getContext('2d')) as Record<string, unknown>;
-  proto.createImageData ??= (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
 });
 afterAll(() => uninstall());
 

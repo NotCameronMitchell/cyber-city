@@ -117,8 +117,6 @@ describe('render-2: a still frame after the camera moves', () => {
 describe('render-3: Wealth lens pips follow the sim step rule (hysteresis band shows none)', () => {
   it('a $$$ block in the band holds (no ▼); below the down threshold it slips; a lift shows ▲', () => {
     const w = new World(77, undefined, undefined, LEGACY_REGION);
-    const proto = Object.getPrototypeOf(mockContext()) as Record<string, unknown>;
-    proto.createImageData ??= (cw: number, ch: number) => ({ data: new Uint8ClampedArray(cw * ch * 4), width: cw, height: ch });
     const set = (x: number, y: number, tier: 0 | 1 | 2, score: number) => {
       const i = w.idx(x, y);
       const t = w.tiles[i];

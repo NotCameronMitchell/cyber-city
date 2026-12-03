@@ -382,6 +382,22 @@ export class Renderer {
   }
 
   /**
+   * §13.4 step 2 (carry 51): before a big world swap (a confirmed import), let go of the outgoing city's ground chunks,
+   * underlay, City map impostors and parcel cache, so they are not held while the incoming city is built. Nothing is
+   * lost: they repaint from the world on the next frames (the 'world' event resets them again for the new city).
+   */
+  dropCaches(): void {
+    this.ground.reset();
+    this.atlas.reset();
+    this.parcels.reset();
+  }
+
+  /** The §11.1 life items' ms of the last frame (crowds, weather, boats, City life), for the FPS readout (carry 50). */
+  lifeMs(): Readonly<{ crowds: number; weather: number; boats: number; cityLife: number }> {
+    return this.effects.itemMs;
+  }
+
+  /**
    * A 'tiles' event (§3.9 R0): growth sends one per changed tile, up to ~1,700 in one speed-3 frame on a 25-district
    * city. Each cache only marks what it must: chunk dirty rects (by index range), parcel and access blocks (refilled
    * or checked lazily, near the view first), the atlas slot, the skyway layout only near a deck.

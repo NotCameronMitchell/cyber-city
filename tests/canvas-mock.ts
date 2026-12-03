@@ -186,6 +186,9 @@ class MockContext {
   getImageData(_x: number, _y: number, w: number, h: number) {
     return { data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h };
   }
+  createImageData(w: number, h: number) {
+    return { data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h };
+  }
   putImageData() {}
   setLineDash() {}
 }

@@ -11,8 +11,6 @@ import { cachedMegacity } from './megacity-fixture';
 let uninstall: () => void = () => {};
 beforeAll(() => {
   uninstall = installCanvasMock();
-  const proto = Object.getPrototypeOf(document.createElement('canvas').getContext('2d')) as Record<string, unknown>;
-  proto.createImageData ??= (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
 });
 afterAll(() => uninstall());
 

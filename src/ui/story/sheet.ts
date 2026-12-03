@@ -11,7 +11,7 @@
 
 import { h, replayClass, setClass, setText } from '../dom';
 import { icon } from '../icons';
-import { swipeDown } from './gesture';
+import { mouseOnDesk, swipeDown } from './gesture';
 
 export type SheetSize = 'half' | 'tall' | 'full';
 
@@ -62,7 +62,7 @@ export class StorySheet {
       canStart: (t, e) => {
         if (t.closest('button, input, a')) return false;
         // The side panel (§14.1): a mouse never drags it; touch keeps the swipe.
-        if (e.pointerType === 'mouse' && this.el.closest('.cc-desk')) return false;
+        if (mouseOnDesk(e, !!this.el.closest('.cc-desk'))) return false;
         if (this.head.contains(t)) return true;
         return this.body.contains(t) && this.body.scrollTop <= 0 && this.size !== 'full';
       },

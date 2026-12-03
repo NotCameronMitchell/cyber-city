@@ -15,6 +15,14 @@ export interface SwipeOpts {
   threshold?: number;
 }
 
+/**
+ * The side panel (§14.1): on the desktop layout a mouse never drags a story surface shut (the sheet, the card, COMMS);
+ * touch keeps the swipe everywhere. `desk` is the layout flag (UIContext.desk, or the surface sitting under .cc-desk).
+ */
+export function mouseOnDesk(e: { readonly pointerType: string }, desk: boolean): boolean {
+  return desk && e.pointerType === 'mouse';
+}
+
 /** Drag `el` down with the finger; release past the threshold calls onSwipe, else it springs back. */
 export function swipeDown(el: HTMLElement, opts: SwipeOpts): () => void {
   const threshold = opts.threshold ?? 80;

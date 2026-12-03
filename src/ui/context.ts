@@ -181,6 +181,11 @@ export class Modals {
     return this.stack.length;
   }
 
+  /** The modal dialog on top (null when none is open; a side dialog is not modal). */
+  get top(): HTMLElement | null {
+    return this.stack.length ? this.stack[this.stack.length - 1].el : null;
+  }
+
   isOpen(el: HTMLElement): boolean {
     return this.stack.some((m) => m.el === el) || this.side.isOpen(el);
   }
@@ -397,8 +402,11 @@ export interface PanelSurface {
   park?(on: boolean): void;
 }
 
-/** Surfaces that may open a story card from inside them: the card then shows Back (§14.1, one level). */
-const NESTS_CARD: ReadonlySet<PanelId> = new Set<PanelId>(['goals', 'comms', 'factions']);
+/**
+ * Frames a "read from" hint waits for its story card (§14.1): the card opens on the next view sync, a frame or two after
+ * the click; a hint that finds no card by then (nothing was waiting) lapses.
+ */
+export const READ_FROM_FRAMES = 30;
 
 /**
  * The side-panel host (§14.1): one surface at a time on the desktop layout. Polled once a frame by the UI root:
@@ -406,8 +414,8 @@ const NESTS_CARD: ReadonlySet<PanelId> = new Set<PanelId>(['goals', 'comms', 'fa
  * - a surface that opens replaces the current one (closing it); the story card cannot be closed, so it parks under
  *   the new panel and comes back when that one closes;
  * - a story card takes the panel and the panel it replaced returns when the card closes;
- * - a card opened from the Goals drawer or COMMS (the sheet closed as the card opened) is nested: Back shows, and the
- *   sheet returns when the card closes;
+ * - a card read from the Goals drawer or COMMS (StoryUI says so with readFrom, Step 9) is nested: Back shows, and the
+ *   sheet returns when the card closes; a card that just arrives as a sheet closes is not;
  * - the City map replaces any panel and gives nothing back.
  *
  * Off the desktop layout it does nothing (phones keep their sheets and dialogs as they are).
@@ -426,6 +434,9 @@ export class SidePanels {
   private was = new Set<PanelId>();
   /** Fired when the current panel, its return or its Back changes. */
   onChange: (() => void) | null = null;
+  /** The sheet the player read a message from (readFrom): the next story card nests under it. */
+  private from: PanelId | null = null;
+  private fromAge = 0;
 
   register(id: PanelId, s: PanelSurface): void {
     this.surfaces.set(id, s);
@@ -449,8 +460,20 @@ export class SidePanels {
     this.ret = null;
     this.nested = false;
     this.parked = null;
+    this.from = null;
     this.was = new Set();
     if (changed) this.onChange?.();
+  }
+
+  /**
+   * The player opened a waiting message from inside a sheet (Read on the Goals drawer, the waiting row in COMMS): the
+   * story card that opens next (within READ_FROM_FRAMES polls) nests under that sheet, so Back returns to it. Explicit,
+   * so a card that merely arrives in the frame a sheet closes takes the panel without a Back.
+   */
+  readFrom(id: PanelId): void {
+    if (!this._desk) return;
+    this.from = id;
+    this.fromAge = 0;
   }
 
   /** Back (or Esc on a nested panel): close the current panel; the one it came from returns. */
@@ -472,6 +495,7 @@ export class SidePanels {
   /** Once a frame: notice surfaces that opened or closed and keep one panel showing. */
   update(): void {
     if (!this._desk) return;
+    if (this.from && ++this.fromAge > READ_FROM_FRAMES) this.from = null;
     const open = new Set<PanelId>();
     for (const [id, s] of this.surfaces) if (s.isOpen()) open.add(id);
     let changed = false;
@@ -487,6 +511,9 @@ export class SidePanels {
     if (fresh.length) {
       // Two at once (rare): the card wins, then the City map, then the first.
       const id = fresh.includes('card') ? 'card' : fresh.includes('citymap') ? 'citymap' : fresh[0];
+      // The read-from hint belongs to the next card; any other panel opening first drops it.
+      const from = id === 'card' ? this.from : null;
+      this.from = null;
       const prev = this.current;
       if (prev !== id) {
         let ret: PanelId | null = null;
@@ -501,11 +528,14 @@ export class SidePanels {
           } else {
             s?.close();
             open.delete(prev);
-            if (id === 'card') ret = prev;
+            if (id === 'card') {
+              ret = prev;
+              nested = from === prev;
+            }
           }
-        } else if (prev && id === 'card' && NESTS_CARD.has(prev)) {
-          // The sheet closed as the card opened (a message read from the Goals drawer or COMMS): Back returns to it.
-          ret = prev;
+        } else if (from && from !== this.parked && this.surfaces.has(from)) {
+          // A message read from the Goals drawer or COMMS (the sheet closed as the player read it): Back returns to it.
+          ret = from;
           nested = true;
         }
         if (!ret && this.parked && this.parked !== id) ret = this.parked;

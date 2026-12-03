@@ -81,6 +81,8 @@ export class StoryUI {
   onChange: (() => void) | null = null;
   /** Called whenever the StoryView changes (the root re-checks story-gated tool groups). */
   onView: (() => void) | null = null;
+  /** The player read a waiting message from a sheet (§14.1): the UI root tells the side panels, so Back returns there. */
+  onReadFrom: ((from: 'goals' | 'comms') => void) | null = null;
 
   constructor(private readonly ctx: UIContext) {
     this.rail = new StoryRail(ctx, {
@@ -134,14 +136,14 @@ export class StoryUI {
       if (v.claims.length) this.charter.open(v, true);
       this.layout();
     };
-    this.goals.onRead = (slot) => this.openMessage(slot);
+    this.goals.onRead = (slot) => this.openMessage(slot, 'goals');
     this.goals.keepsakes.bind(ctx); // MEGACITY §9.6: the Keepsakes list reads the marks and pans the camera
     this.goals.onPace = () => {
       this.closeSheets();
       this.layout();
       this.ctx.actions.openMenu('settings');
     };
-    this.comms.onWaiting = () => this.openMessage('story');
+    this.comms.onWaiting = () => this.openMessage('story', 'comms');
     this.charter.onClosed = () => this.layout();
     this.ending.onClosed = () => this.layout();
     this.title.onClose = () => {
@@ -296,8 +298,9 @@ export class StoryUI {
     this.ctx.game.toast(`Chapter ${v.chapter.numeral} · ${done}/${v.goals.length}${tail}`, 'info');
   }
 
-  /** Open a waiting message from the drawer, COMMS or the banner. */
-  private openMessage(slot: 'story' | 'comms'): void {
+  /** Open a waiting message from the drawer or COMMS (`from`: the sheet it was read from, for the side panel's Back). */
+  private openMessage(slot: 'story' | 'comms', from: 'goals' | 'comms'): void {
+    this.onReadFrom?.(from);
     this.closeSheets();
     this.banner.hide(true);
     this.layout();

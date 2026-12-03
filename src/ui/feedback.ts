@@ -54,6 +54,24 @@ interface WaitingToast {
   at: number;
 }
 
+/**
+ * Carry 54: how far (px, down) the toast column moves so it never covers an open modal dialog's head. Toasts that clear
+ * the dialog stay put; else they go just below it; when the dialog fills the height (Settings on a phone) they sit over
+ * its foot (its body scrolls), never over its title and close button. Pure (rects in, offset out) for the tests.
+ */
+export function toastShift(
+  toasts: { readonly top: number; readonly height: number },
+  dialog: { readonly top: number; readonly bottom: number },
+  viewH: number,
+  gap = 8,
+): number {
+  const bottom = toasts.top + toasts.height;
+  if (toasts.height <= 0 || bottom + gap <= dialog.top || toasts.top >= dialog.bottom + gap) return 0;
+  const below = dialog.bottom + gap;
+  if (below + toasts.height <= viewH - gap) return Math.round(below - toasts.top);
+  return Math.round(Math.max(0, dialog.bottom - gap - toasts.height - toasts.top));
+}
+
 export class Toasts {
   readonly el: HTMLElement;
   private readonly live: ToastEntry[] = [];
@@ -594,30 +612,73 @@ export class MilestoneBanner {
 
 // ── FPS readout ────────────────────────────────────────────────────────────
 
+/** The §11.1 life items' ms in a frame (Effects.itemMs: crowds, weather, boats, City life). */
+export interface LifeMs {
+  readonly crowds: number;
+  readonly weather: number;
+  readonly boats: number;
+  readonly cityLife: number;
+}
+
+const LIFE_LABEL: Record<keyof LifeMs, string> = { crowds: 'crowds', weather: 'weather', boats: 'boats', cityLife: 'city' };
+
+/**
+ * The FPS readout's line: frames a second, the worst frame, resting districts (§3.11) and, when the renderer is wired
+ * (carry 50), the life items' mean ms a frame with the heaviest of them, for players and testers who look.
+ */
+export function fpsLine(fps: number, worstMs: number, resting: number, life?: LifeMs | null): string {
+  let s = `${fps} FPS · ${worstMs.toFixed(0)}ms${resting > 0 ? ` · resting ${resting}` : ''}`;
+  if (life) {
+    const keys = Object.keys(LIFE_LABEL) as (keyof LifeMs)[];
+    const total = keys.reduce((a, k) => a + life[k], 0);
+    const top = keys.reduce((a, k) => (life[k] > life[a] ? k : a), keys[0]);
+    s += ` · life ${total.toFixed(2)}ms`;
+    if (life[top] > 0) s += ` (${LIFE_LABEL[top]} ${life[top].toFixed(2)})`;
+  }
+  return s;
+}
+
 export class FpsMeter {
   readonly el: HTMLElement;
   private frames = 0;
   private acc = 0;
   private worst = 0;
+  /** The life items summed over the window (divided by its frames when printed). */
+  private readonly life = { crowds: 0, weather: 0, boats: 0, cityLife: 0 };
+  private lifeFrames = 0;
 
   constructor() {
     this.el = h('div', { class: 'cc-fps', hidden: true, 'aria-hidden': 'true' });
   }
 
-  /** `resting`: districts resting this field cycle (MEGACITY §3.11: "· resting 16" for players who look). */
-  update(dt: number, visible: boolean, resting = 0): void {
+  /**
+   * `resting`: districts resting this field cycle (MEGACITY §3.11: "· resting 16" for players who look). `life`: the
+   * renderer's life items this frame (carry 50), when the UI root has it.
+   */
+  update(dt: number, visible: boolean, resting = 0, life?: LifeMs | null): void {
     setHidden(this.el, !visible);
     if (!visible || !(dt > 0)) return;
     this.frames++;
     this.acc += dt;
     if (dt > this.worst) this.worst = dt;
+    if (life) {
+      this.life.crowds += life.crowds;
+      this.life.weather += life.weather;
+      this.life.boats += life.boats;
+      this.life.cityLife += life.cityLife;
+      this.lifeFrames++;
+    }
     if (this.acc >= 0.5) {
       const fps = Math.round(this.frames / this.acc);
-      setText(this.el, `${fps} FPS · ${(this.worst * 1000).toFixed(0)}ms${resting > 0 ? ` · resting ${resting}` : ''}`);
+      const n = this.lifeFrames;
+      const mean = n ? { crowds: this.life.crowds / n, weather: this.life.weather / n, boats: this.life.boats / n, cityLife: this.life.cityLife / n } : null;
+      setText(this.el, fpsLine(fps, this.worst * 1000, resting, mean));
       setClass(this.el, 'is-low', fps < 40);
       this.frames = 0;
       this.acc = 0;
       this.worst = 0;
+      this.life.crowds = this.life.weather = this.life.boats = this.life.cityLife = 0;
+      this.lifeFrames = 0;
     }
   }
 }
