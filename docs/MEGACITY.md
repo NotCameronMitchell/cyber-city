@@ -2387,7 +2387,7 @@ What S4 shows:
 **Owner checklist** (Step 9 writes it out with the build's links; the owner runs it and signs off each row; an unchecked row stays open in this section, it is not waived). **No row is passed by an agent: every row below is open.**
 
 - **Play:** https://claude.ai/artifact/GcFwsTtAKv5YXUfJV6VVqk (the single-file build).
-- **Device check:** BENCH LINK (added by the orchestrator) (`bench-single.html`, built from this commit with `node tests/bench/build.mjs --single`; open it, press Run all, and copy the report it prints).
+- **Device check:** https://claude.ai/artifact/WQeYDJJhVBS2A4HpAD57Ei (`bench-single.html`, built from this commit with `node tests/bench/build.mjs --single`; open it, press Run all, and copy the report it prints).
 - **Locally:** `npm run build:single` writes `dist-single/index.html` (open it from Files or a folder); `npm run check:browser` runs the automated rows in Chromium (`-- --browser webkit` or `firefox` where Playwright can install them).
 
 | # | Device | Steps | Expected (proxy numbers to beat or confirm) | Status |
