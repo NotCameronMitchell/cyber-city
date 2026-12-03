@@ -109,7 +109,9 @@ describe.each([
       const mean = times.reduce((a, b) => a + b, 0) / times.length;
       const p95 = times[Math.ceil(0.95 * times.length) - 1];
       console.log(`[R1] ${n} districts: ${days} days, ${tilesBefore.count} tiles events, upkeep mean ${mean.toFixed(3)} ms · p95 ${p95.toFixed(3)} ms · max ${times[times.length - 1].toFixed(3)} ms; passes ${JSON.stringify(renderPasses)}`);
-      expect(days).toBeGreaterThan(30);
+      // The sim kept its speed's rate (lower detail caps a 5×5 city at LOW_DETAIL.maxDaysPerSec, §3.11).
+      expect(days).toBeGreaterThanOrEqual(Math.floor(0.75 * (frames / 60) * g.daysPerSec));
+      expect(days).toBeGreaterThan(20);
       expect(tilesBefore.count).toBeGreaterThan(20);
       // Whole-region passes: none during play (only a world swap or an annex builds them).
       for (const [k, v] of Object.entries(renderPasses)) if (k.startsWith('region:')) expect([k, v]).toEqual([k, 0]);

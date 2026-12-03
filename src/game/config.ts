@@ -2534,8 +2534,12 @@ export const SLEEP = {
 /** Tick slicing (§3.3): sim ms per frame by device class, the row band a resumable pass stops at, the largest unit allowed in Node at 25 districts. */
 export const SLICE = { capHandheldMs: 6, capPcMs: 10, bandRows: 8, unitMaxNodeMs: 1.5 } as const;
 
-/** Lower-detail mode for a 5×5 city on a handheld device (§3.11). maxDaysPerSec caps every speed; Step 9 sets it from the device check (6–8). */
-export const LOW_DETAIL = { maxDaysPerSec: 8, sleepCadence: 8, awakeRing: 1, autosaveMinSec: 120, mirrorEverySec: 600, atlasMaxMB: 4 } as const;
+/**
+ * Lower-detail mode for a 5×5 city on a handheld device (§3.11). maxDaysPerSec caps every speed. Step 9 set it from the
+ * phone proxy (Chrome, 4× CPU throttling, 25 districts, 60 s at top speed, §11.6): 4 is the largest rate that drops no
+ * day at 60 fps and keeps the sim under 30% of a core (5 dropped 4 days, 6 dropped 28); the owner's phone row may raise it.
+ */
+export const LOW_DETAIL = { maxDaysPerSec: 4, sleepCadence: 8, awakeRing: 1, autosaveMinSec: 120, mirrorEverySec: 600, atlasMaxMB: 4 } as const;
 
 /** Ruins (§3.7): recovery pay cap, blight weight. */
 export const RUINS = { payCapMonth: 4_000, blightWeight: 0.5 } as const;
