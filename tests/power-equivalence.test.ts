@@ -379,4 +379,41 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
     // An annex merges its new conductors into the labels too.
     expect(annexed).toBeGreaterThan(10);
   });
+
+  it('Step 9: several separate additions in one batch, the first joining an old grid and a later one standing alone, keep their own components (S9c: a lone road took the label of the old grid, so a reload darkened it)', () => {
+    const w = new World(31, 'Grid', undefined, 3);
+    w.funds = 1e9;
+    const box = w.ownedBox;
+    const x0 = box.x0 + 4;
+    const y0 = box.y0 + 4;
+    // Two old grids: a powered one (a road and a plant) and a dark one (a road and zones, no plant).
+    for (let x = x0; x < x0 + 20; x++) w.setRoad(x, y0);
+    for (let dy = 1; dy <= 3; dy++) for (let dx = 0; dx < 3; dx++) w.clearTile(x0 + dx, y0 + dy);
+    expect(w.addBuilding('solar', x0, y0 + 1)).toBeTruthy();
+    for (let x = x0; x < x0 + 20; x++) w.setRoad(x, y0 + 30);
+    for (let x = x0; x < x0 + 20; x++) w.setZone(x, y0 + 31, ZoneType.Residential);
+    const g = new SimGrid(w);
+    g.scan(w, true);
+    const p = new PowerGrid(w);
+    p.compute(w, g);
+    compare(w, g, p, 'before');
+    const count = p.compCount;
+    // One batch: a road off the lit grid (joins it), a lone road and zone far from both (a new grid), a road off the
+    // dark grid (joins that one).
+    for (let y = y0 + 1; y < y0 + 8; y++) w.setRoad(x0 + 19, y);
+    for (let x = x0 + 40; x < x0 + 46; x++) w.setRoad(x, y0 + 50);
+    w.setZone(x0 + 40, y0 + 51, ZoneType.Commercial);
+    for (let y = y0 + 32; y < y0 + 36; y++) w.setRoad(x0 + 5, y);
+    const l0 = p.localRelabels;
+    g.scan(w);
+    p.compute(w, g);
+    expect(p.localRelabels).toBe(l0 + 1);
+    compare(w, g, p, 'after');
+    lists(w, p, 'after');
+    expect(p.compCount).toBe(count + 1);
+    const lone = (y0 + 50) * w.N + x0 + 40;
+    expect(p.powered[lone]).toBe(0);
+    expect(p.comp[lone]).not.toBe(p.comp[y0 * w.N + x0]);
+    expect(p.comp[lone]).not.toBe(p.comp[(y0 + 30) * w.N + x0]);
+  });
 });

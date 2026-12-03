@@ -725,7 +725,10 @@ export class PowerGrid {
       const rb = find(b);
       if (ra !== rb) parent[rb] = ra;
     };
+    // Each flood's start in the queue and its union-find node (label nodes are pushed between floods, so a flood's node
+    // is not its index).
     const flood: number[] = [];
+    const floodNode: number[] = [];
     let tail = 0;
     for (const a of added) {
       if (mark[a] === stamp) continue;
@@ -736,6 +739,7 @@ export class PowerGrid {
       let head = tail;
       q[tail++] = a;
       flood.push(tail - 1);
+      floodNode.push(f);
       while (head < tail) {
         const i = q[head++];
         const x = i % N;
@@ -785,7 +789,7 @@ export class PowerGrid {
     const joined: number[] = [];
     const changed: number[] = [];
     for (let k = 0; k < flood.length; k++) {
-      const r = find(k);
+      const r = find(floodNode[k]);
       let label = keepOf.get(r);
       if (label === undefined) {
         label = freshOf.get(r);
