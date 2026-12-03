@@ -83,7 +83,18 @@ export const TRANSFER_COPY = {
   growing: 'Growing the region…',
   withoutCopy: 'Replace without a copy',
   exportBtn: 'Export',
+  /** The copy-refused choice while this device holds a newer build's city: only that build can export it. */
+  reload: 'Reload',
 } as const;
+
+/**
+ * The copy-refused choice's keeping button (§3.10): Export, or Reload while this device holds a newer build's city
+ * (saveBlocked). Its city can only be exported by that newer build, and Export is off while blocked, so Reload (into
+ * the newer build) is the one way that keeps it; Replace without a copy stays the other button.
+ */
+export function keepCopyAction(blocked: boolean): 'export' | 'reload' {
+  return blocked ? 'reload' : 'export';
+}
 /** About (menu.ts), replacing "Your city is saved only on this device." (§13.6). */
 export const ABOUT_SAVE_LINE = 'Your city is saved on this device. Menu › Export city makes a copy you can open anywhere.';
 /** How to play step 17 (§7.7, §13.6). */
@@ -299,6 +310,7 @@ export const TRANSFER_ICONS = {
   copy: svg('<path d="M8.5 8.5h11v12h-11z"/><path d="M15.5 8.5V3.5h-11v12h4"/>'),
   paste: svg('<path d="M8 4.5H5.5v16h13v-16H16"/><path d="M8.5 3h7v3h-7zM9 11h6M9 15h6"/>'),
   grow: svg('<path d="M8.5 8.5h7v7h-7z"/><path d="M3.5 8V3.5H8M16 3.5h4.5V8M20.5 16v4.5H16M8 20.5H3.5V16"/>'),
+  reload: svg('<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 3.5v4h-4"/>'),
 } as const;
 
 // ── The sheets ──────────────────────────────────────────────────────────────
@@ -738,7 +750,7 @@ export class TransferUI {
       this.runImport(false);
       return;
     }
-    this.ctx.actions.confirm({ title: c.title, body: c.body, confirmLabel: c.label, onConfirm: () => this.runImport(false) });
+    this.ctx.actions.confirm({ title: c.title, body: c.body, confirmLabel: c.label, wrapTitle: true, onConfirm: () => this.runImport(false) });
   }
 
   private runImport(withoutCopy: boolean): void {
@@ -780,11 +792,17 @@ export class TransferUI {
     setText(this.chText, text);
     const f = this.chFoot;
     f.textContent = '';
-    const exp = h('button', { class: 'cc-btn is-primary', type: 'button', html: TRANSFER_ICONS.export }, TRANSFER_COPY.exportBtn);
-    const without = h('button', { class: 'cc-btn is-danger-ghost', type: 'button', text: TRANSFER_COPY.withoutCopy });
+    // While saveBlocked the city at stake is a newer build's: Reload into that build keeps it, Export can't (§3.10).
+    const keep = keepCopyAction(this.ctx.game.saveBlocked);
+    const exp =
+      keep === 'reload'
+        ? h('button', { class: 'cc-btn is-primary', type: 'button', 'data-act': 'reload', html: TRANSFER_ICONS.reload }, TRANSFER_COPY.reload)
+        : h('button', { class: 'cc-btn is-primary', type: 'button', 'data-act': 'export', html: TRANSFER_ICONS.export }, TRANSFER_COPY.exportBtn);
+    const without = h('button', { class: 'cc-btn is-danger-ghost', type: 'button', 'data-act': 'without', text: TRANSFER_COPY.withoutCopy });
     exp.addEventListener('click', () => {
       this.ctx.modals.close(this.choiceEl);
-      this.openExport();
+      if (keep === 'reload') reloadPage();
+      else this.openExport();
     });
     without.addEventListener('click', () => {
       this.ctx.modals.close(this.choiceEl);
@@ -804,7 +822,7 @@ export class TransferUI {
       return;
     }
     const c = growConfirm({ name: game.world.cityName, prev: game.previousSaveInfo()?.cityName ?? null, lowerDetail: lowerDetailHere(game.settings.lowerDetail) });
-    actions.confirm({ title: c.title, body: c.body, confirmLabel: c.confirmLabel, onConfirm: () => this.runGrow(from, false) });
+    actions.confirm({ title: c.title, body: c.body, confirmLabel: c.confirmLabel, wrapTitle: true, onConfirm: () => this.runGrow(from, false) });
   }
 
   private runGrow(from: 'settings' | 'map', withoutCopy: boolean): void {
@@ -864,6 +882,15 @@ export class TransferUI {
  */
 export function lowerDetailHere(setting: boolean | undefined, cls: 'pc' | 'handheld' = deviceClass()): boolean {
   return setting ?? cls === 'handheld';
+}
+
+/** Reload the page (the copy-refused choice while blocked): a reload is how a stale cached build updates. */
+function reloadPage(): void {
+  try {
+    globalThis.location?.reload();
+  } catch {
+    /* ignore */
+  }
 }
 
 /** Run `fn` once the current state has painted (two frames), so a busy line shows before a long synchronous step. */

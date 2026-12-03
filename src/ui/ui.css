@@ -3303,9 +3303,11 @@ body {
 }
 
 /* Confirm */
-/* A long confirm title ("Grow to 25 districts?" at 360 px, "Restore {a long city name}?") wraps instead of ending
-   in an ellipsis; a title that fits one line renders as before. */
-.cc-confirm .cc-dlg-title {
+/* A long title on WP-9's confirms ("Grow to 25 districts?" at 360 px, "Restore {a long city name}?", wrapTitle)
+   wraps instead of ending in an ellipsis; a title that fits one line renders as before, and the older confirms
+   ("Restore previous city?") keep their one line as they were. */
+.cc-confirm.is-wrap .cc-dlg-title,
+#cc-xfer-choice .cc-dlg-title {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -5496,8 +5498,56 @@ body {
   min-width: 0;
 }
 
-/* A short landscape screen keeps Previous city and Import city on one line (the city name gives way first). */
+/* Previous city's line in parts (startScreen.ts), only where it shares its line with Import city (below). */
+.cc-start-prev-parts {
+  display: none;
+}
+
+/* A short landscape screen wraps Import city under Previous city too, so Previous city keeps its whole line as before
+   ("Previous city · Neon Bay · 2.41M · 5×5", §7.9). Only where that second line doesn't fit (beside the kept-city
+   row, or a 320 px tall screen) do the two share one line: Previous city's text then takes two lines in its own
+   44 px ("Previous city" over "Neon Bay · 2.41M · 5×5") and only the city name gives way, never the size. */
 @media (orientation: landscape) and (max-height: 500px) {
+  .cc-start-actions.has-kept .cc-start-links {
+    flex-wrap: nowrap;
+  }
+  .cc-start-actions.has-kept .cc-start-links > .cc-start-prev {
+    flex: 0 1 auto;
+  }
+  .cc-start-actions.has-kept .cc-start-links > .cc-start-import {
+    flex: none;
+  }
+  .cc-start-actions.has-kept .cc-start-links .cc-start-prev-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.3;
+  }
+  .cc-start-actions.has-kept .cc-start-links .cc-start-prev-name {
+    display: none;
+  }
+  .cc-start-actions.has-kept .cc-start-links .cc-start-prev-parts {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cc-start-actions.has-kept .cc-start-links .cc-start-prev-city {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cc-start-actions.has-kept .cc-start-links .cc-start-prev-size {
+    flex: none;
+    white-space: pre;
+  }
+  /* The kept-city row's own padding gives way beside the buttons. */
+  .cc-start-actions .cc-start-kept {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 340px) {
   .cc-start-links {
     flex-wrap: nowrap;
   }
@@ -5506,6 +5556,38 @@ body {
   }
   .cc-start-links > .cc-start-import {
     flex: none;
+  }
+  .cc-start-links .cc-start-prev-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.3;
+  }
+  .cc-start-links .cc-start-prev-name {
+    display: none;
+  }
+  .cc-start-links .cc-start-prev-parts {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cc-start-links .cc-start-prev-city {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cc-start-links .cc-start-prev-size {
+    flex: none;
+    white-space: pre;
+  }
+  /* Like the Settings row's minis here: the label needs the room more than the icon does. */
+  .cc-start-links > .cc-start-import .cc-i {
+    display: none;
+  }
+  /* With the kept-city row too the column is taller than the screen: it scrolls rather than lose its last line. */
+  .cc-start-actions.has-kept {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 

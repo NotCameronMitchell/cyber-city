@@ -144,7 +144,11 @@ export class UI {
       openTransfer: (kind) => (kind === 'export' ? this.transfer.openExport() : this.transfer.openImport('menu')),
       growRegion: (from) => this.transfer.grow(from),
       openShortcuts: () => this.shortcuts.open(),
-      confirm: (opts) => this.confirm.open(opts),
+      confirm: (opts) => {
+        // WP-9's confirms (Grow, Import's replace, the kept city) wrap a long title; the others render as before.
+        setClass(this.confirm.el, 'is-wrap', !!opts.wrapTitle);
+        this.confirm.open(opts);
+      },
       openTray: (cat) => this.dock.openTray(cat as CategoryId),
       closeTray: () => this.dock.closeTray(),
     };

@@ -135,6 +135,19 @@ export const LOW_DETAIL_TEXT = 'Big city, small screen: lower detail is on to ke
 export const LOW_DETAIL_NOTICE_KEY = 'cybercity.ui.lowdetail.v1';
 /** Shown once when the stored city came from a newer build. */
 export const FUTURE_SAVE_TEXT = 'This city was saved by a newer version. Reload to update.';
+/**
+ * The line when a New City / Restore / Import / Grow couldn't keep a copy of the city it replaces (§3.10): `full`
+ * (storage, after the drops) or `taken` (`.future` already holds another kept city). Normally Export is the way to
+ * keep it. While `blocked` (saveBlocked) the city is a newer build's: only that build can export it, so the advice is
+ * the reload; `withoutCopy` (the Import / Grow sheet, which offers Replace without a copy) also says what that loses.
+ */
+export function keepCopyRefusedText(name: string, why: 'full' | 'taken', blocked: boolean, withoutCopy = false): string {
+  if (!blocked) return `Couldn't keep a copy of ${name}: ${why === 'full' ? 'storage is full' : 'another city is already kept aside'}. Export it first.`;
+  const room = why === 'full' ? 'Storage is full' : 'This device already keeps another city aside';
+  const way = withoutCopy ? `Reload to update first, or replace it without a copy: ${name} will be lost.` : 'Reload to update first.';
+  return `${room}, and only the newer version can export ${name}. ${way}`;
+}
+
 /** The news line after growing a city into a 5×5 region (MEGACITY §3.11). */
 export function growNews(name: string): string {
   return `${name} now spans a 5×5 region: 16 new districts to annex.`;
@@ -2261,13 +2274,16 @@ export class Game {
 
   /**
    * A replacement that couldn't keep a copy (§3.10): nothing changed; name the city and offer Export (a toast, or the
-   * Import / Grow sheet itself with `quiet`: it shows `keepCopyText` with Export and Replace without a copy).
+   * Import / Grow sheet itself with `quiet`: it shows `keepCopyText` with Export and Replace without a copy). While
+   * saveBlocked the city at stake is a newer build's, which this build can't export (Export is off while blocked):
+   * the line says to reload into the newer build instead, the toast carries no Export button, and the sheet's line
+   * says that Replace without a copy loses that city (keepCopyRefusedText).
    */
   private refuseReplace(name: string, why: 'full' | 'taken', quiet = false): void {
     this.keepCopyFailed = name;
-    const reason = why === 'full' ? 'storage is full' : 'another city is already kept aside';
-    this.keepCopyText = `Couldn't keep a copy of ${name}: ${reason}. Export it first.`;
-    if (!quiet) this.toast(this.keepCopyText, 'error', { id: 'export', label: 'Export', sec: 12 });
+    const blocked = this.saveBlocked;
+    this.keepCopyText = keepCopyRefusedText(name, why, blocked, quiet);
+    if (!quiet) this.toast(this.keepCopyText, 'error', blocked ? undefined : { id: 'export', label: 'Export', sec: 12 });
   }
 
   /** Serialize current state (also used by the artifact hot-reload snapshot). */

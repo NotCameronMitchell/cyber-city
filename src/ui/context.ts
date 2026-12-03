@@ -31,6 +31,8 @@ export interface ConfirmOptions {
   input?: { label: string; value: string; maxLength?: number; reroll?: () => string };
   onConfirm: (value: string) => void;
   onCancel?: () => void;
+  /** A long title wraps instead of ending in an ellipsis (WP-9's Grow, Import and kept-city confirms, §13.6, §3.11). */
+  wrapTitle?: boolean;
 }
 
 /** Cross-component actions, wired up by the UI root. */

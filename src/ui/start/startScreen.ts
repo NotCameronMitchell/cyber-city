@@ -91,6 +91,14 @@ export class StartScreen {
   private readonly newBtn: HTMLButtonElement;
   private readonly prevBtn: HTMLButtonElement;
   private readonly prevName: HTMLElement;
+  /**
+   * The same line in parts (§7.9 "Neon Bay" + " · 2.41M · 5×5"), shown instead of `prevName` only where Previous city
+   * shares its line with Import city (ui.css): there only the city name gives way, never the size.
+   */
+  private readonly prevCity: HTMLElement;
+  private readonly prevSize: HTMLElement;
+  /** The actions column (ui.css .has-kept: Previous city and Import city share one line on a short landscape screen). */
+  private readonly actions: HTMLElement;
   /** Import city (MEGACITY §13.1), beside Previous city. */
   private readonly importBtn: HTMLButtonElement;
   /** "A newer city was kept: Neon Bay · 2.41M" with Restore (§3.10), only while `.future` holds a city this build reads. */
@@ -195,11 +203,13 @@ export class StartScreen {
       h('button', { class: 'cc-start-mini', type: 'button', 'data-act': act }, h('span', { html: icon(ico) }), h('span', { text: label }));
     const row = h('div', { class: 'cc-start-row' }, mini('settings', 'gear', 'Settings'), mini('help', 'help', 'How to play'), mini('about', 'info', 'About'));
     this.prevName = h('span', { class: 'cc-start-prev-name' });
+    this.prevCity = h('span', { class: 'cc-start-prev-city' });
+    this.prevSize = h('span', { class: 'cc-start-prev-size' });
     this.prevBtn = h(
       'button',
       { class: 'cc-start-prev', type: 'button', 'data-act': 'previous' },
       h('span', { html: icon('back') }),
-      h('span', { class: 'cc-start-prev-text' }, h('span', { text: 'Previous city' }), this.prevName),
+      h('span', { class: 'cc-start-prev-text' }, h('span', { text: 'Previous city' }), this.prevName, h('span', { class: 'cc-start-prev-parts' }, this.prevCity, this.prevSize)),
     );
     this.importBtn = h(
       'button',
@@ -224,8 +234,8 @@ export class StartScreen {
     this.warn = h('p', { class: 'cc-start-warn', role: 'status', hidden: true });
     this.foot = h('div', { class: 'cc-start-foot' });
     const links = h('div', { class: 'cc-start-links' }, this.prevBtn, this.importBtn);
-    const actions = h('nav', { class: 'cc-start-actions', 'aria-label': 'Start' }, this.warn, this.slot, this.newBtn, row, this.keptRow, links, this.hint, this.foot);
-    this.layout = h('div', { class: 'cc-start-layout' }, brand, actions);
+    this.actions = h('nav', { class: 'cc-start-actions', 'aria-label': 'Start' }, this.warn, this.slot, this.newBtn, row, this.keptRow, links, this.hint, this.foot);
+    this.layout = h('div', { class: 'cc-start-layout' }, brand, this.actions);
 
     // ── New city sheet ─────────────────────────────────────────────────────
     this.nameInput = h('input', {
@@ -445,12 +455,15 @@ export class StartScreen {
     // The kept newer city (§3.10): offered back once this build can read it.
     const kept = game.keptCityInfo();
     setHidden(this.keptRow, !kept);
+    setClass(this.actions, 'has-kept', !!kept);
     if (kept) setText(this.keptText, keptCityLine(kept.cityName, kept.maxPopulation));
     if (b.previous) {
       const info = game.previousSaveInfo();
       // §7.9: "Neon Bay · 2.41M · 5×5".
       const size = info && (info.region === 3 || info.region === 5) ? ` · ${info.region}×${info.region}` : '';
       setText(this.prevName, info?.cityName ? ` · ${info.cityName} · ${abbrPop(info.maxPopulation)}${size}` : '');
+      setText(this.prevCity, info?.cityName ?? '');
+      setText(this.prevSize, info?.cityName ? ` · ${abbrPop(info.maxPopulation)}${size}` : '');
     }
     const hint = a2hsHint(readEnv(this.returning));
     setText(this.hintText, hint ?? '');
@@ -771,6 +784,7 @@ export class StartScreen {
     const keeps = this.city && !game.saveBlocked && worthKeeping({ tick: w.tick, buildingCount: w.buildings.size, tiles: w.tiles });
     this.ui.ctx.actions.confirm({
       ...keptConfirm(info.cityName, keeps ? w.cityName : null),
+      wrapTitle: true,
       onConfirm: () => {
         if (!this.flow.interactive) return;
         if (!game.restoreKept()) {

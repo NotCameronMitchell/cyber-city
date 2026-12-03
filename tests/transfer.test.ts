@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SAVE_KEY } from '../src/game/config';
 import { resetDeviceProfile, type DeviceProfile } from '../src/game/device';
-import { Game, LOW_DETAIL_NOTICE_KEY, LOW_DETAIL_TEXT } from '../src/game/game';
+import { Game, LOW_DETAIL_NOTICE_KEY, LOW_DETAIL_TEXT, keepCopyRefusedText } from '../src/game/game';
 import { deriveMarks } from '../src/game/marks';
 import {
   FUTURE_SAVE_KEY,
@@ -36,7 +36,7 @@ import {
 } from '../src/game/transfer';
 import { RoadKind, type SaveData } from '../src/game/types';
 import { World } from '../src/game/world';
-import { copyToClipboard, exportCityLine, importPreview, isAppleMobile, lowerDetailHere, paceLine, type PreviewContext } from '../src/ui/transfer';
+import { copyToClipboard, exportCityLine, importPreview, isAppleMobile, keepCopyAction, lowerDetailHere, paceLine, type PreviewContext } from '../src/ui/transfer';
 import { cachedMegacity } from './megacity-fixture';
 
 const V3_ENDING = (import.meta.glob('./fixtures/v3-ending.json', { import: 'default', eager: true }) as Record<string, SaveData>)['./fixtures/v3-ending.json'];
@@ -459,6 +459,78 @@ describe('§13.8 item 5: save safety (§13.4)', () => {
     expect(g.saveBlocked).toBe(false);
     expect(JSON.parse(st.m.get(SAVE_KEY)!).cityName).toBe('Neon Bay');
     expect(g.exportCity()).not.toBeNull();
+  });
+
+  it('a saveBlocked device whose .future holds another kept city: Import refuses with a reload line (no Export), nothing changes; Replace without a copy says what it loses', async () => {
+    quotaStorage();
+    const other = playedCity('Neon Bay', 777);
+    const { file } = await exportOf(other);
+    const newer = JSON.stringify({ version: 9, cityName: 'From The Future', tiles: [] });
+    const kept = JSON.stringify({ version: 9, cityName: 'Kept Elsewhere', tiles: [] });
+    const st = quotaStorage(Infinity, { [SAVE_KEY]: newer, [FUTURE_SAVE_KEY]: kept });
+    const g = new Game();
+    expect(g.saveBlocked).toBe(true);
+    expect(st.m.get(FUTURE_SAVE_KEY)).toBe(kept); // boot never overwrites another kept city
+    // Export can't keep this city (only the newer build can export it): the choice offers Reload instead.
+    expect(g.exportCity()).toBeNull();
+    expect(keepCopyAction(g.saveBlocked)).toBe('reload');
+    const toasts: { text: string; id?: string }[] = [];
+    g.events.on('toast', (t) => toasts.push({ text: t.text, id: t.action?.id }));
+    const before = st.snapshot();
+    const r = okRead(await readCityFile(file.text));
+    expect(g.importCity(r.save)).toBe(false);
+    expect(g.swapFailed).toBe('copy');
+    expect(g.keepCopyFailed).toBe('From The Future');
+    expect(g.keepCopyText).toBe(
+      'This device already keeps another city aside, and only the newer version can export From The Future. Reload to update first, or replace it without a copy: From The Future will be lost.',
+    );
+    expect(g.keepCopyText).not.toMatch(/Export it first/);
+    expect(toasts).toEqual([]); // the Import sheet says it (quiet)
+    expect(st.snapshot()).toBe(before);
+    expect(g.saveBlocked).toBe(true);
+    // New City from the title (a toast, no "without a copy" there): the reload line, and no Export button on it.
+    g.newCity('Stand-in', 1, 3);
+    expect(g.keepCopyFailed).toBe('From The Future');
+    expect(toasts).toEqual([{ text: 'This device already keeps another city aside, and only the newer version can export From The Future. Reload to update first.', id: undefined }]);
+    expect(st.snapshot()).toBe(before);
+    // Replace without a copy (the player read that From The Future will be lost): the import goes ahead, the other
+    // kept city stays in .future, the newer city is gone, and the block lifts.
+    expect(g.importCity(r.save, undefined, { replaceWithoutCopy: true })).toBe(true);
+    expect(JSON.parse(st.m.get(SAVE_KEY)!).cityName).toBe('Neon Bay');
+    expect(st.m.get(FUTURE_SAVE_KEY)).toBe(kept);
+    expect([...st.m.values()].some((v) => v.includes('From The Future'))).toBe(false);
+    expect(g.saveBlocked).toBe(false);
+  });
+
+  it('the copy-refused line: Export when this build can export the city, the reload while blocked (full or taken)', () => {
+    expect(keepCopyRefusedText('Harbor Nine', 'full', false)).toBe("Couldn't keep a copy of Harbor Nine: storage is full. Export it first.");
+    expect(keepCopyRefusedText('Harbor Nine', 'full', false, true)).toBe("Couldn't keep a copy of Harbor Nine: storage is full. Export it first.");
+    expect(keepCopyRefusedText('From The Future', 'full', true)).toBe('Storage is full, and only the newer version can export From The Future. Reload to update first.');
+    expect(keepCopyRefusedText('From The Future', 'full', true, true)).toBe(
+      'Storage is full, and only the newer version can export From The Future. Reload to update first, or replace it without a copy: From The Future will be lost.',
+    );
+    expect(keepCopyAction(false)).toBe('export');
+    expect(keepCopyAction(true)).toBe('reload');
+  });
+
+  it('a saveBlocked device whose .future copy fails on quota: Import refuses with the reload line, nothing changes', async () => {
+    quotaStorage();
+    const other = playedCity('Neon Bay', 777);
+    const { file } = await exportOf(other);
+    const newer = JSON.stringify({ version: 9, cityName: 'From The Future', tiles: [], pad: 'x'.repeat(4000) });
+    // Room for the newer city once (SAVE_KEY), not twice (.future): keepNewerSave reports 'full'.
+    const st = quotaStorage(newer.length + SAVE_KEY.length + 2000, { [SAVE_KEY]: newer });
+    const g = new Game();
+    expect(g.saveBlocked).toBe(true);
+    expect(st.m.has(FUTURE_SAVE_KEY)).toBe(false);
+    const before = st.snapshot();
+    expect(g.importCity(okRead(await readCityFile(file.text)).save)).toBe(false);
+    expect(g.swapFailed).toBe('copy');
+    expect(g.keepCopyText).toBe(
+      'Storage is full, and only the newer version can export From The Future. Reload to update first, or replace it without a copy: From The Future will be lost.',
+    );
+    expect(st.snapshot()).toBe(before);
+    expect(st.m.get(SAVE_KEY)).toBe(newer);
   });
 
   it('an imported v3 file becomes a 3×3 city and writes no .v3', async () => {
