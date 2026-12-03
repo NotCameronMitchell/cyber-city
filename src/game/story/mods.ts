@@ -287,6 +287,21 @@ export function composeLayers(
   world: Pick<World, 'layers' | 'layerParts'> & Partial<Pick<World, 'segs' | 'segCount'>>,
   force = false,
 ): void {
+  const it = composeLayersSteps(world, force, 1);
+  while (!it.next().done);
+}
+
+/**
+ * composeLayers in `shares` steps (MEGACITY §11.1, Step 9: the month end's story parts spread over frames): the same
+ * check and bookkeeping first, then the owned segments merged a share at a time, yielding between shares. Run out, it
+ * is composeLayers exactly; a caller that stops between shares must let nothing read `world.layers` or rewrite a part
+ * until it has run out (Game finishes the month's parts before any player action or sim day).
+ */
+export function* composeLayersSteps(
+  world: Pick<World, 'layers' | 'layerParts'> & Partial<Pick<World, 'segs' | 'segCount'>>,
+  force = false,
+  shares = 2,
+): Generator<void, void> {
   const out = world.layers;
   const { turf: a, vertical: b, local: c, district: d } = world.layerParts;
   const segs = world.segs;
@@ -311,17 +326,23 @@ export function composeLayers(
   layerVersions.set(out, layersVersion(out) + 1);
   const n = out.crimeAdd.length;
   const one = !segs || sc <= 0;
-  for (let k = 0; k < (one ? 2 : sc); k += 2) {
-    const lo = one ? 0 : segs![k];
-    const hi = one ? n : segs![k + 1];
-    add4(out.crimeAdd, a.crimeAdd, b.crimeAdd, c.crimeAdd, d.crimeAdd, lo, hi);
-    add4(out.lvAdd, a.lvAdd, b.lvAdd, c.lvAdd, d.lvAdd, lo, hi);
-    max4(out.transitAdd, a.transitAdd, b.transitAdd, c.transitAdd, d.transitAdd, lo, hi);
-    mul4(out.tripMul, a.tripMul, b.tripMul, c.tripMul, d.tripMul, lo, hi);
-    mul4(out.abandonMul, a.abandonMul, b.abandonMul, c.abandonMul, d.abandonMul, lo, hi);
-    mul4(out.taxMul, a.taxMul, b.taxMul, c.taxMul, d.taxMul, lo, hi);
-    max4(out.parkAdd, a.parkAdd, b.parkAdd, c.parkAdd, d.parkAdd, lo, hi);
-    add4(out.pollutionAdd, a.pollutionAdd, b.pollutionAdd, c.pollutionAdd, d.pollutionAdd, lo, hi);
+  const pairs = one ? 1 : sc >> 1;
+  const per = Math.max(1, Math.ceil(pairs / Math.max(1, shares)));
+  for (let p0 = 0; p0 < pairs; p0 += per) {
+    if (p0 > 0) yield;
+    const p1 = Math.min(pairs, p0 + per);
+    for (let k = p0 * 2; k < p1 * 2; k += 2) {
+      const lo = one ? 0 : segs![k];
+      const hi = one ? n : segs![k + 1];
+      add4(out.crimeAdd, a.crimeAdd, b.crimeAdd, c.crimeAdd, d.crimeAdd, lo, hi);
+      add4(out.lvAdd, a.lvAdd, b.lvAdd, c.lvAdd, d.lvAdd, lo, hi);
+      max4(out.transitAdd, a.transitAdd, b.transitAdd, c.transitAdd, d.transitAdd, lo, hi);
+      mul4(out.tripMul, a.tripMul, b.tripMul, c.tripMul, d.tripMul, lo, hi);
+      mul4(out.abandonMul, a.abandonMul, b.abandonMul, c.abandonMul, d.abandonMul, lo, hi);
+      mul4(out.taxMul, a.taxMul, b.taxMul, c.taxMul, d.taxMul, lo, hi);
+      max4(out.parkAdd, a.parkAdd, b.parkAdd, c.parkAdd, d.parkAdd, lo, hi);
+      add4(out.pollutionAdd, a.pollutionAdd, b.pollutionAdd, c.pollutionAdd, d.pollutionAdd, lo, hi);
+    }
   }
 }
 

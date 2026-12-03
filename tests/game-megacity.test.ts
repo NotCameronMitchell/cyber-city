@@ -574,11 +574,12 @@ describe('the frame guard (§3.3, §3.11)', () => {
       g.msClock = () => (t += 0.05);
       g.setSpeed(3);
       const calls: number[] = [];
-      const story = g.story as unknown as { onMonth: () => void };
-      const orig = story.onMonth.bind(g.story);
-      story.onMonth = () => {
+      // The month's parts (Step 9: StoryDirector.dayParts steps through them; onMonth runs them out at once).
+      const story = g.story as unknown as { monthParts: () => Generator<void, void> };
+      const orig = story.monthParts.bind(g.story);
+      story.monthParts = function* () {
         calls.push(g.world.tick);
-        orig();
+        yield* orig();
       };
       let settled = -1;
       g.events.on('month', () => (settled = g.world.tick));

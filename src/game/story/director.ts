@@ -110,7 +110,7 @@ import { EPILOGUE_DECK, LANDMARK_CARD_ENDING } from './content/cards/epilogue';
 import { epilogueTokens, GENERIC_REVIEW_LINE, LANDMARK_SET_COPY, nextReviewLine, reviewLine } from './content/epilogue';
 import { goalPay } from '../districts/goals';
 import { deriveMarks, landmarkSet, pinSeamMark } from '../marks';
-import { clampMods, combine, composeLayers } from './mods';
+import { clampMods, combine, composeLayers, composeLayersSteps } from './mods';
 import { cardEligible, cardFaction, deckGate, defaultChoice, drawCard, FRONT_KINDS, pendingExpired, URGENT_SYSTEM } from './pacing';
 import { resolveMods, tierPatches } from './resolve';
 import { CHAPTER_NUMERALS, coherenceFor, LONG_AGO_SEC } from './state';
@@ -243,7 +243,7 @@ const short = (f: FactionId) => FACTION_LABELS[f].short;
 
 
 /** The day of each month the director re-derives the skybridges and the Ribbon (MEGACITY §3.3: off the month tick). */
-const VERTICAL_DAY = 2;
+export const VERTICAL_DAY = 2;
 /** The Charter Review card, which gains one callback line (MEGACITY §9.4). */
 const REVIEW_CARD = 'ep.review';
 /** The urgent bailout (docs/PACING.md); its cash and bond grow with the city (config bailoutScale, carry 40). */
@@ -476,6 +476,18 @@ export class StoryDirector implements EffectHost {
 
   /** After each sim.step(): signals, holds, goals, triggers, queue, pending timeout; onMonth on rollover. */
   onDay(): void {
+    const it = this.dayParts();
+    while (!it.next().done);
+  }
+
+  /**
+   * onDay in parts (MEGACITY §11.1, Step 9): on a month tick it yields between the month's story parts (the turf
+   * steps, the moods and trace, the local layer, the layer merge in four shares, the mods and the deck: each ≤ 1 ms at
+   * 25 districts in Node), on day 2 between vertical.refresh's steps, so Game can spread them over frames on a
+   * handheld (storyDayInParts); on other days it never yields. Run out, it is onDay exactly. While it is part-way, nothing else may run on
+   * this world (no sim day, no story frame update, no player action): Game runs it out before any of those.
+   */
+  *dayParts(): Generator<void, void> {
     const w = this.world;
     if (vertical.onDay(w)) this.markDirty(); // a stage completed: crown mods resolve
     // Timed mods, incomes, locals, pacts and rail cuts end on their day, not at the
@@ -492,8 +504,8 @@ export class StoryDirector implements EffectHost {
     this.ambient();
     // MEGACITY §3.3 (month end, spread): the skybridges and the Ribbon re-derive on day 2 of each month, off the
     // month tick (≈ 3 ms at 25 districts); player actions still refresh them at once.
-    if (w.tick % DAYS_PER_MONTH === VERTICAL_DAY) vertical.refresh(w);
-    if (w.tick % DAYS_PER_MONTH === 0) this.onMonth();
+    if (w.tick % DAYS_PER_MONTH === VERTICAL_DAY) yield* vertical.refreshSteps(w);
+    if (w.tick % DAYS_PER_MONTH === 0) yield* this.monthParts();
     this.checkComplete();
     this.refreshVisual();
     this.cached = null; // live numbers (goals, countdown, pending) changed
@@ -501,6 +513,12 @@ export class StoryDirector implements EffectHost {
 
   /** Month rollover, after the sim's settleMonth (§11 onMonth order). */
   onMonth(): void {
+    const it = this.monthParts();
+    while (!it.next().done);
+  }
+
+  /** onMonth in parts (see dayParts): yields between its steps; run out, it is onMonth exactly. */
+  private *monthParts(): Generator<void, void> {
     const w = this.world;
     const st = w.story;
     // 1. Expire mods, incomes, locals, pacts and rail cuts (onDay already did; deal records
@@ -508,7 +526,8 @@ export class StoryDirector implements EffectHost {
     this.expireTimed(true);
     st.credits = st.credits.filter((c) => c.n > 0);
     // 2–3. Turf (vertical refreshes on day 2, onDay). Its layers merge once, with the locals' below (step 6).
-    turf.update(w, false);
+    yield* turf.updateSteps(w, false);
+    yield;
     // 4. Mood, standings, drift, favorMonthly; tier events and pulses.
     const before = standings(w);
     updateMoods(w);
@@ -520,11 +539,16 @@ export class StoryDirector implements EffectHost {
     this.pulses();
     // 5. Trace: −1 if nothing raised it this month, then traceMonthly.
     this.monthlyTrace();
+    yield;
     // 6. Mods, layers, ledger. The local layer part is rewritten only when its inputs changed since the last write
     //    (MEGACITY §11.1 month-end frame: at 25 districts the rewrite is ≈ 2 ms of the month's story parts); the one
     //    compose of the month (turf.update left its merge to this step) runs either way.
-    if (this.localsKey() !== this.localsAt) this.writeLocalLayer();
-    else composeLayers(w);
+    if (this.localsKey() !== this.localsAt) {
+      this.writeLocalLayer(false);
+      yield;
+    }
+    yield* composeLayersSteps(w, false, 4);
+    yield;
     this.refreshMods();
     this.refreshLedger();
     this.outages();
@@ -1929,7 +1953,7 @@ export class StoryDirector implements EffectHost {
    * kept after a swap): the Glass Smile +0.04 r14, the Record Tower +0.03 r12. Derived: they ride along for this one
    * write and are never saved.
    */
-  private writeLocalLayer(): void {
+  private writeLocalLayer(compose = true): void {
     const w = this.world;
     const st = w.story;
     this.localsAt = this.localsKey();
@@ -1942,7 +1966,7 @@ export class StoryDirector implements EffectHost {
       n++;
     }
     try {
-      writeLocals(w);
+      writeLocals(w, compose);
     } finally {
       if (n) st.locals.splice(st.locals.length - n, n);
     }

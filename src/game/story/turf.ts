@@ -885,6 +885,17 @@ function seedNews(world: World, gang: GangId, i: number, tagback: boolean): void
  * the caller (the director's month composes once after its local part, MEGACITY §11.1's month-end frame).
  */
 export function update(world: World, compose = true): void {
+  const it = updateSteps(world, compose);
+  while (!it.next().done);
+}
+
+/**
+ * `update` in steps (MEGACITY §11.1, Step 9: the month end's story parts spread over frames): it yields after the
+ * maps, after the housekeeping, after the rules and between refreshStats' stats and layers. Run out, it is `update` exactly; a caller that
+ * stops between steps must let nothing else touch this world's turf, story.rng or tiles until it has run out (Game
+ * finishes the month's parts before any player action or sim day).
+ */
+export function* updateSteps(world: World, compose = true): Generator<void, void> {
   const N = world.N;
   const { elig } = scratch(world.area);
   const tk = world.turf;
@@ -895,7 +906,10 @@ export function update(world: World, compose = true): void {
   const con = tk.contested;
   const rng = new Rng(st.rng);
   // Before turf can form, nothing below reads the maps (no owner, no seeding, no tagback, no scatter).
-  if (mapsNeeded(world)) monthMaps(world);
+  if (mapsNeeded(world)) {
+    monthMaps(world);
+    yield;
+  }
   countTiles(world);
   const cap = capFor(world);
 
@@ -907,6 +921,7 @@ export function update(world: World, compose = true): void {
       if (con[i]) con[i] = con[i] > DAYS_PER_MONTH ? con[i] - DAYS_PER_MONTH : 0;
     }
   });
+  yield;
 
   // Seeding (§3.2).
   for (const g of GANG_IDS) {
@@ -971,7 +986,8 @@ export function update(world: World, compose = true): void {
   }
 
   st.rng = rng.state;
-  refreshStats(world, compose);
+  yield;
+  yield* refreshStatsSteps(world, compose);
 }
 
 /** Rule 1, hold: str += round((aff − 0.35) × 40), security / ribbon / crackdown hits, protection floor. */
@@ -1094,6 +1110,12 @@ function spread(world: World, rng: Rng, cap: number): void {
  * load, crackdowns, pacts and any direct turf edit. `compose` false: the caller composes the layers itself.
  */
 export function refreshStats(world: World, compose = true): void {
+  const it = refreshStatsSteps(world, compose);
+  while (!it.next().done);
+}
+
+/** refreshStats in two steps (the stats and seam, then the layers): updateSteps' last two. */
+function* refreshStatsSteps(world: World, compose: boolean): Generator<void, void> {
   const tk = world.turf;
   const owner = tk.owner;
   const str = tk.str;
@@ -1133,6 +1155,7 @@ export function refreshStats(world: World, compose = true): void {
   st.strongest.kites = bk;
   st.contested = contested;
   if (tu && tkit) computeSeam(world);
+  yield;
   writeLayers(world);
   if (compose) composeLayers(world);
   world.events.emit('turf');

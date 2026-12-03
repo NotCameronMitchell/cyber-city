@@ -92,7 +92,7 @@ import type { PortView } from './sim/ports';
 import { SKY_RAMP, skyRampGround } from './skyway';
 import { storageGet, storageRemove, storageSet } from './storage';
 import { evalCond, storyContent } from './story/conditions';
-import { StoryDirector } from './story/director';
+import { StoryDirector, VERTICAL_DAY } from './story/director';
 import * as turf from './story/turf';
 import type { ActionResult, CrownId, EndingId, FactionId, GangId, InspectAction } from './story/types';
 import * as vertical from './story/vertical';
@@ -425,6 +425,16 @@ export class Game {
    * month runs its last slices only, and the next one starts with the story's month parts before any new day.
    */
   private storyDue = false;
+  /**
+   * The month end's story day part-way (Step 9, MEGACITY §11.1's handheld max): StoryDirector.dayParts run a share at
+   * a time within the frame's sim budget, one part at least, so a 25-district month (≈ 5.5 ms in Node, 4–5× that on a
+   * phone) and day 2's vertical refresh (≈ 3.4 ms) spread over a few frames. Until it has run out no sim day starts, the story's frame update waits
+   * (`monthDt` keeps its seconds) and every player action runs it out first (settleMonth), so the result equals the
+   * whole onDay.
+   */
+  private monthJob: Generator<void, void> | null = null;
+  private monthDt = 0;
+  private monthJobMs = 0;
   /** Speed to restore once a blocking story card closes (null = not paused by the story). */
   private storyResumeSpeed: number | null = null;
 
@@ -564,6 +574,7 @@ export class Game {
   }
 
   setTax(rate: number) {
+    this.settleMonth();
     const cap = Math.min(MAX_TAX, this.world.mods.taxCap);
     this.world.taxRate = Math.max(MIN_TAX, Math.min(cap, Math.round(rate)));
     // Refresh demand + budget projection now, so it moves even while paused (census and budget only, O5).
@@ -596,6 +607,9 @@ export class Game {
     this.storyDayMs = 0;
     this.storyMonthMs = 0;
     this.storyDue = false;
+    this.monthJob = null;
+    this.monthDt = 0;
+    this.monthJobMs = 0;
     // Session-only expansion state belongs to the world it was made in (EXPANSION §7.7, §5.3).
     this.pendingConfirm = null;
     this.undoSnap = null;
@@ -728,6 +742,7 @@ export class Game {
    * Emits sfx / toast / stats events. Returns the executed plan.
    */
   apply(from: Point, to: Point, opts?: PlanOpts): ActionPlan {
+    this.settleMonth();
     this.preview = null;
     this.pendingConfirm = null;
     if (this.tool === 'inspect') {
@@ -900,6 +915,7 @@ export class Game {
    * the credits spent, recomputes and toasts "Undone". Returns true when it undid something.
    */
   undo(): boolean {
+    this.settleMonth();
     if (this.bridgeUndo) return this.undoSkybridge();
     const u = this.undoSnap;
     if (!u) return false;
@@ -986,9 +1002,14 @@ export class Game {
       const n = this.notices.splice(0);
       for (const t of n) this.toast(t.text, t.kind, t.action);
     }
-    // The story's per-frame update shares the frame's sim budget (Step 9): it is counted in simMsThisFrame.
+    // The story's per-frame update shares the frame's sim budget (Step 9): it is counted in simMsThisFrame. While the
+    // month's story parts are part-way it waits, keeping its seconds for the frame after they finish.
     const s0 = this.msClock();
-    this.story.update(dt, this.speed === 0);
+    if (this.monthJob) this.monthDt += dt;
+    else {
+      this.story.update(dt + this.monthDt, this.speed === 0);
+      this.monthDt = 0;
+    }
     const storyMs = this.msClock() - s0;
     if (this.speed > 0) {
       tickMirrorClock(dt);
@@ -1004,12 +1025,13 @@ export class Game {
       const budget = this.frameBudget(this.guard.cap, perFrame);
       const t0 = this.msClock() - storyMs;
       let days = 0;
-      // Last frame settled a month: its story parts run first, alone if they fill the budget.
+      // Last frame settled a month: its story parts run first, alone if they fill the budget; while they are part-way
+      // no day starts.
       if (this.storyDue) {
         this.simRanThisFrame = true;
-        this.storyMonth();
+        this.storyMonth(budget - (this.msClock() - t0));
       }
-      while (!this.story.blocking && (this.tickAcc >= 1 || sim.midDay)) {
+      while (!this.storyDue && !this.story.blocking && (this.tickAcc >= 1 || sim.midDay)) {
         const spent = this.msClock() - t0;
         if (this.simRanThisFrame && spent >= budget) break;
         this.simRanThisFrame = true;
@@ -1018,8 +1040,9 @@ export class Game {
         if (!done) break;
         this.tickAcc = Math.max(0, this.tickAcc - 1);
         days++;
-        if (this.world.tick % DAYS_PER_MONTH === 0) {
-          this.storyDue = true; // the month's story parts open the next frame
+        const dom = this.world.tick % DAYS_PER_MONTH;
+        if (dom === 0 || dom === VERTICAL_DAY) {
+          this.storyDue = true; // the month's (and day 2's vertical refresh) story parts open the next frame
           break;
         }
         const s0 = this.msClock();
@@ -1045,7 +1068,7 @@ export class Game {
       this.syncStoryPause();
     } else if (this.storyDue) {
       // Paused right after a month settled: its story parts still run (cards, moods), without a sim day.
-      this.storyMonth();
+      this.storyMonth(this.guard.cap);
       this.syncStoryPause();
     }
   }
@@ -1063,14 +1086,33 @@ export class Game {
     this.events.emit('stats');
   }
 
-  /** The month end's story day, deferred one frame by Game.update (storyDue). */
-  private storyMonth(): void {
-    this.storyDue = false;
+  /**
+   * The month end's story day (and day 2's, the vertical refresh), deferred one frame by Game.update (storyDue), in
+   * parts within `budgetMs` (one part at least; the default runs it out). Returns true once it has run out.
+   */
+  private storyMonth(budgetMs = Infinity): boolean {
     const s0 = this.msClock();
-    this.story.onDay();
-    const ms = this.msClock() - s0;
-    this.storyMonthMs = this.storyMonthMs > 0 ? this.storyMonthMs * 0.7 + ms * 0.3 : ms;
+    const job = (this.monthJob ??= this.story.dayParts());
+    for (;;) {
+      if (job.next().done) break;
+      if (this.msClock() - s0 >= budgetMs) {
+        this.monthJobMs += this.msClock() - s0;
+        return false;
+      }
+    }
+    this.monthJob = null;
+    this.storyDue = false;
+    const ms = this.monthJobMs + this.msClock() - s0;
+    this.monthJobMs = 0;
+    if (this.world.tick % DAYS_PER_MONTH === 0) this.storyMonthMs = this.storyMonthMs > 0 ? this.storyMonthMs * 0.7 + ms * 0.3 : ms;
+    else this.storyDayMs = this.storyDayMs * 0.9 + ms * 0.1;
     if (this.story.blocking) this.tickAcc = 0; // a card opened: drop the backlog
+    return true;
+  }
+
+  /** Run the month's story parts out if they are part-way (Step 9): a player action never lands between them. */
+  private settleMonth(): void {
+    if (this.monthJob) this.storyMonth();
   }
 
   /**
@@ -1243,21 +1285,26 @@ export class Game {
   // ── Story (docs/STORY.md §11): thin forwards to the director and actions ──
   /** Answer the open story card. Choices can move pacts and tiers, so turf layers are re-derived. */
   choose(i: number) {
+    this.settleMonth();
     this.story.choose(i);
     turf.refreshStats(this.world);
   }
   openPending() {
+    this.settleMonth();
     this.story.openPending();
   }
   /** Open the story message waiting on the goal chip / banner (a beat, Silt Log or chapter reward). */
   openWaiting() {
+    this.settleMonth();
     this.story.openWaiting();
   }
   later() {
+    this.settleMonth();
     this.story.later();
   }
   /** Raise a Stratablock (crown required when starting stage 3). */
   raiseStage(id: number, crown?: CrownId, look?: 0 | 1 | 2 | 3): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(raiseStage(this.world, id, crown, look), 'build', false, this.buildingRect(id));
   }
 
@@ -1267,26 +1314,33 @@ export class Game {
     return b ? { x0: b.x, y0: b.y, x1: b.x + b.size - 1, y1: b.y + b.size - 1 } : null;
   }
   crackdown(precinctId: number): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(crackdown(this.world, precinctId), 'alert');
   }
   /** Pact hook: a new pact changes the gang's turf crime, tax skim and spread (§3.6), so turf is re-derived. */
   signPact(g: GangId): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(this.story.signPact(g), 'money', true);
   }
   /** Gang deals are pacts, so turf is re-derived after any deal. */
   takeDeal(f: FactionId): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(this.story.takeDeal(f), 'money', true);
   }
   sendSalt(f: FactionId): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(this.story.sendSalt(f), 'money');
   }
   nudge(f: FactionId): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(this.story.nudge(f), 'click');
   }
   chooseEnding(id: EndingId): ActionResult {
+    this.settleMonth();
     return this.afterStoryAction(this.story.chooseEnding(id), 'milestone');
   }
   recount() {
+    this.settleMonth();
     this.story.recount();
   }
 
@@ -1372,6 +1426,7 @@ export class Game {
    * open card (the game pauses). Refused while another card is open or once rights are given.
    */
   openLaunchRights(buildingId: number): ActionResult {
+    this.settleMonth();
     const b = this.world.buildings.get(buildingId);
     let r: ActionResult;
     if (!b || b.type !== 'spaceport') r = { ok: false, reason: 'Not a Spaceport', cost: 0 };
@@ -1392,6 +1447,7 @@ export class Game {
    * sky-layer bulldoze of that one tile (SKYWAY.bulldozeCost); ground, zones and buildings stay.
    */
   demolishSkySegment(x: number, y: number): ActionResult {
+    this.settleMonth();
     const w = this.world;
     if (!w.inBounds(x, y) || w.sky[w.idx(x, y)] === 0) {
       this.events.emit('sfx', 'error');
@@ -1459,6 +1515,7 @@ export class Game {
    * pass `confirmed` once the player tapped ✓ (the plan comes back with `confirm` until then).
    */
   applySkybridge(x: number, y: number, confirmed = false): ActionPlan {
+    this.settleMonth();
     const src = this.bridgeSource;
     const plan = this.planSkybridge(x, y);
     if (!src || !plan.valid || (plan.confirm && !confirmed)) {
@@ -1516,6 +1573,7 @@ export class Game {
 
   /** The inspect sheet's "Remove skybridge" (§5.5): the link goes, no refund (the 10 s undo already passed). */
   removeSkybridge(linkId: number): ActionResult {
+    this.settleMonth();
     const w = this.world;
     if (!w.links.some((l) => l.id === linkId)) {
       this.events.emit('sfx', 'error');
@@ -1570,6 +1628,7 @@ export class Game {
   // ── Skeleton Row frames (MEGACITY §3.7) ──────────────────────────────────
   /** Finish a frame into a Stratablock with its Plinth done (the inspect action 'frame'). */
   finishFrame(id: number): ActionResult {
+    this.settleMonth();
     const rect = this.buildingRect(id);
     const r = finishFrame(this.world, id);
     return this.afterStoryAction(r, 'build', true, rect);
@@ -1851,9 +1910,6 @@ export class Game {
       const owned = w.slotOwned[s] === 1;
       const open = !def?.opensWhen || evalCond(w, def.opensWhen);
       const state: DistrictSlotView['state'] = owned ? 'owned' : !open ? 'notOpen' : cands.has(s) ? 'candidate' : 'notAdjacent';
-      const r = slotRect(w, s);
-      let water = 0;
-      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) if (w.tiles[y * w.N + x].terrain === Terrain.Water) water++;
       const name = vd?.name ?? def?.name ?? 'District';
       const view: DistrictSlotView = {
         slot: s,
@@ -1865,7 +1921,7 @@ export class Game {
         tagline: state === 'notOpen' ? 'Still flooded: opens later' : (kind === 'sunk' ? sunkTagline(w) : null) ?? vd?.tagline ?? def?.tagline ?? '',
         color: vd?.accent ?? def?.color ?? '#7f8aa8',
         state,
-        land: 1 - water / (SLOT_TILES),
+        land: this.landShare(s),
         perks: state === 'notOpen' ? [] : [...(def?.perks ?? [])],
         hazards: state === 'notOpen' ? [] : [...(def?.hazards ?? [])],
         lobby: state === 'notOpen' ? [] : this.lobbyLines(s),
@@ -1905,6 +1961,22 @@ export class Game {
       canGrow: whole && R === 3,
       slots,
     };
+  }
+
+  /** Land share per slot (City map, districtView), cached on the world and its terrainVersion (Step 9: ≈ 0.7 ms of a 25-district view). */
+  private landCache: { world: World; tv: number; land: Float64Array } | null = null;
+
+  private landShare(s: SlotId): number {
+    const w = this.world;
+    let c = this.landCache;
+    if (!c || c.world !== w || c.tv !== w.terrainVersion) c = this.landCache = { world: w, tv: w.terrainVersion, land: new Float64Array(w.region * w.region).fill(-1) };
+    if (c.land[s] < 0) {
+      const r = slotRect(w, s);
+      let water = 0;
+      for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) if (w.tiles[y * w.N + x].terrain === Terrain.Water) water++;
+      c.land[s] = 1 - water / SLOT_TILES;
+    }
+    return c.land[s];
   }
 
   /** Lobbyists of a slot with their lines (§8.2): the Tuning only once active (its fallback speaks before), variant lines first. */

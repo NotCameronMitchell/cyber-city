@@ -23,7 +23,7 @@ import { tierCapacity } from '../sim/tiers';
 import { TRIPS_PER_UNIT } from '../sim/tuning';
 import { Terrain, ZoneType, type ActionPlan, type BridgePayoff, type Building, type MomentId, type Tile } from '../types';
 import type { World } from '../world';
-import { composeLayers, resetLayers } from './mods';
+import { composeLayersSteps, resetLayers } from './mods';
 import type { BuildingStats, CrownId, GangId, ModPatch, SimLayers, SkyLink } from './types';
 
 const RES = ZoneType.Residential;
@@ -528,6 +528,17 @@ export function refreshIfMoved(world: World, opts?: { quiet?: boolean }): boolea
  * The first refresh of a world (load) is quiet: no news; `quiet` forces that.
  */
 export function refresh(world: World, opts?: { quiet?: boolean }): void {
+  const it = refreshSteps(world, opts);
+  while (!it.next().done);
+}
+
+/**
+ * refresh in steps (MEGACITY §11.1, Step 9: day 2's story day spreads over frames like the month end's): it yields
+ * after the stacks, links and lobbies, after the rail networks, after the layer part and between the four shares of the
+ * merge. Run out, it is refresh exactly; a caller that stops between steps must let nothing else touch this world until
+ * it has run out (Game finishes the story day's parts before any player action or sim day).
+ */
+export function* refreshSteps(world: World, opts?: { quiet?: boolean }): Generator<void, void> {
   const N = world.N;
   const area = world.area;
   const { comp, order, prevLive } = scratch(world.area);
@@ -565,6 +576,7 @@ export function refresh(world: World, opts?: { quiet?: boolean }): void {
   }
   m.skybridges = active.size;
   refreshLobbies(world, quiet);
+  yield;
 
   // Rail: connected components, powered stations, live networks.
   prevLive.set(v.railLive);
@@ -632,9 +644,11 @@ export function refresh(world: World, opts?: { quiet?: boolean }): void {
   }
   m.railTiles = railTiles;
   m.railMaxStations = maxStations;
+  yield;
 
   writeLayers(world, world.layerParts.vertical);
-  composeLayers(world);
+  yield;
+  yield* composeLayersSteps(world, false, 4);
   v.version++;
   REFRESHED.set(world, refreshKey(world));
   world.events.emit('vertical');

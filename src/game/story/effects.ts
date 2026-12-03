@@ -501,9 +501,10 @@ export function targetArea(world: World, at: Target, r: number, spot: number, ga
 
 /**
  * Rewrite world.layerParts.local from the active story.locals (crime / land
- * value discs, Euclidean from their centre point), then composeLayers.
+ * value discs, Euclidean from their centre point), then composeLayers (unless `compose` is false: the month end's
+ * story parts compose once, in steps, Step 9).
  */
-export function writeLocals(world: World): void {
+export function writeLocals(world: World, compose = true): void {
   const N = world.N;
   const L = world.layerParts.local;
   resetLayers(L);
@@ -525,7 +526,7 @@ export function writeLocals(world: World): void {
         if (l.lvAdd) L.lvAdd[i] += l.lvAdd;
       }
   }
-  composeLayers(world);
+  if (compose) composeLayers(world);
 }
 
 // ── Offline / abandon / renew helpers ───────────────────────────────────────
