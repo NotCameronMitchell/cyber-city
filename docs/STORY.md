@@ -616,7 +616,7 @@ Everything sits on the existing 64×64 grid. There is no second layer.
   - Each beat is *chained* (right after the previous card), *delayed* (N days later) or *conditional* (when a condition holds). How it is delivered depends on the story pace (docs/PACING.md): on Brisk a chained beat opens right after the previous card closes (at most 2 in a row); on Relaxed and Normal it waits the pace's gap like any other beat.
   - **A conditional beat also fires once its chapter has run 360 d**, whatever the condition says, so a waived goal can't strand it.
   - A `queue` effect that names a beat schedules it as a delayed beat (`+0d` means chained). A `queue` that names a deck card adds it to the deck's follow-up queue (§7.1).
-  - A beat waits while a gesture is in progress (`game.preview != null`) and for the pace's `beatGapSec` (Relaxed 90, Normal 45, Brisk 10 unpaused seconds) after the last card closed, unless it directly answers the choice just made (queued `+0d` by it).
+  - A beat waits while a gesture is in progress (`game.preview != null`, not a mouse hover's ghost: `game.previewIsHover`, so a PC player holding a build tool still gets the story) and for the pace's `beatGapSec` (Relaxed 90, Normal 45, Brisk 10 unpaused seconds) after the last card closed, unless it directly answers the choice just made (queued `+0d` by it).
   - **Only key-choice beats open by themselves** (`ch1.boot`, `ch1.lark`, `ch2.vote`, `ch3.pier`, `ch4.brine`, `ch5.choice`, `ch6.count`) and pause the sim; they have no *Later*. Every other beat, Silt Log and chapter reward arrives as the **waiting story message** (one at a time: banner, goal chip "1 message waiting", COMMS row) while the game keeps running. It counts as shown only when the player opens it, and the chapter waits for it. Opened, it pauses and has *Later*. See docs/PACING.md.
   - A beat whose spot can't be found uses the map centre for `{district}` and skips effects aimed at the spot.
 - **Fallbacks:**
@@ -2323,7 +2323,7 @@ class StoryDirector {
 **`src/game/game.ts`:**
 
 - owns `story: StoryDirector`, rebuilt on new game or load, alongside `sim`;
-- `update(dt)` calls `story.update` and, after each `sim.step()`, `story.onDay()`;
+- `update(dt)` calls `story.update` and, after each `sim.step()`, `story.onDay()`; on a month tick and on day 2 it steps `story.dayParts()` instead (the same day in parts, MEGACITY §11.1, Step 9) from the next frame within the frame's sim budget, holding sim days and `story.update` until it has run out, and runs it out before any player action, save or annex;
 - when `story.blocking`, it remembers the speed and sets it to 0, restoring the speed after the choice. If a step inside the multi-step loop makes `story.blocking` true, the loop stops at once and drops the backlog;
 - `welcome()` keeps "Charter granted" and replaces the tip line with the director's boot logic;
 - **new methods** that forward to the director, actions or vertical:

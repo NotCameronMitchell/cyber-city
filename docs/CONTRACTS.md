@@ -52,8 +52,9 @@ events, the director API and who writes what. In short:
 
 * `game.story` (`StoryDirector`) is rebuilt with every world; never cache it.
   `Game.update` calls `story.update(dt, paused)` each frame and `story.onDay()`
-  after each sim step, and pauses while `story.blocking` (a card or Charter
-  Night is open). It registers `story/content` when its module loads.
+  after each sim step (a month end's and day 2's story day run as
+  `story.dayParts()` over the next frames, run out before any player action),
+  and pauses while `story.blocking` (a card or Charter Night is open). It registers `story/content` when its module loads.
 * The sim reads only `world.mods`, `world.layers` and `world.ledger` (plus
   `world.turf` for gang surges) and reports back through `world.pushSignal()`.
   The director owns `world.story`; `story/turf.ts` and `story/vertical.ts` own
@@ -282,7 +283,7 @@ update and, with `--stale-ref <v3 ref>`, a stale v3 build against v4 saves.
 UI/input/renderer only talk to `Game` and read `game.world`:
 
 * `game.tool`, `setTool(id)`; `game.speed` 0..3, `setSpeed`; `game.overlay`, `setOverlay`.
-* `game.plan(from, to)` → `ActionPlan` (pure preview) · `game.setPreview(plan|null)` ·
+* `game.plan(from, to)` → `ActionPlan` (pure preview) · `game.setPreview(plan|null, hover?)` (`hover`: a mouse hover's ghost, `game.previewIsHover`; story beats wait only for a gesture) ·
   `game.apply(from, to)` executes (for `inspect` it selects the tile).
 * `game.selected` + `select()`; `game.getTileInfo(x, y)` for the inspect panel.
 * `game.timeOfDay` (0..1, 0 = midnight) and `game.daylight` (0 night … 1 day).
