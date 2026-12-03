@@ -275,15 +275,66 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
     p.compute(w, g);
     expect(p.relabels).toBe(n0);
     compare(w, g, p, 'offline');
-    // A new road is a conductor change: one relabel, resumed in banded steps.
+    // A new road is a conductor change: merged into the labels (Step 9: relabelLocal), still exact.
+    const local0 = p.localRelabels;
     w.setRoad(10, 10);
     w.setRoad(11, 10);
+    g.scan(w);
+    p.compute(w, g);
+    expect(p.localRelabels).toBe(local0 + 1);
+    compare(w, g, p, 'local');
+    // The whole flood (labels not usable, as after an annex), resumed in banded steps: one relabel, still exact.
+    const n1 = p.relabels;
+    (p as unknown as { labelsValid: boolean }).labelsValid = false;
+    w.clearTile(10, 10);
+    w.clearTile(11, 10);
     g.scan(w);
     const u = p.computeUnit(w, g, true);
     let steps = 0;
     for (let r = u.next(); !r.done; r = u.next()) steps++;
-    expect(p.relabels).toBe(n0 + 1);
+    expect(p.relabels).toBe(n1 + 1);
+    expect(p.localRelabels).toBe(local0 + 1);
     expect(steps).toBeGreaterThan(3);
     compare(w, g, p, 'banded');
+  });
+
+  it('Step 9: conductor changes merged into the labels (splits, merges, removed plants, ex-building tiles) equal a whole relabel, on 40 random cities', () => {
+    let local = 0;
+    let splits = 0;
+    for (let k = 0; k < 40; k++) {
+      const region: FrameRegion = k % 2 === 0 ? 3 : LEGACY_REGION;
+      const w = randomCity(5000 + k, region);
+      // Half the cities have plenty of supply, so most changes touch a lit grid whose state does not change.
+      if (k % 4 < 2) w.mods.powerSupplyMul = 40;
+      const g = new SimGrid(w);
+      g.scan(w, true);
+      const p = new PowerGrid(w);
+      p.compute(w, g);
+      const box = w.ownedBox;
+      let seed = 900 + k;
+      const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+      for (let step = 0; step < 12; step++) {
+        const x = box.x0 + Math.floor(rnd() * (box.x1 - box.x0 - 4));
+        const y = box.y0 + Math.floor(rnd() * (box.y1 - box.y0 - 4));
+        const kind = Math.floor(rnd() * 4);
+        const before = p.compCount;
+        // A cut (a line of cleared tiles), a road, a zone, or a building removed (its footprint may stay zoned).
+        if (kind === 0) for (let d = 0; d < 1 + Math.floor(rnd() * 6); d++) w.clearTile(x + d, y);
+        else if (kind === 1) for (let d = 0; d < 1 + Math.floor(rnd() * 5); d++) w.setRoad(x, y + d);
+        else if (kind === 2) for (let d = 0; d < 3; d++) if (w.tiles[(y + d) * w.N + x].buildingId < 0 && !w.tiles[(y + d) * w.N + x].road) w.setZone(x, y + d, ZoneType.Residential);
+        else {
+          const b = [...w.buildings.values()][Math.floor(rnd() * w.buildings.size)];
+          if (b) w.removeBuilding(b.id);
+        }
+        const l0 = p.localRelabels;
+        g.scan(w);
+        p.compute(w, g);
+        if (p.localRelabels > l0) local++;
+        if (p.compCount > before) splits++;
+        compare(w, g, p, `city ${k} step ${step}`);
+      }
+    }
+    expect(local).toBeGreaterThan(200);
+    expect(splits).toBeGreaterThan(10);
   });
 });

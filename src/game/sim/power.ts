@@ -83,7 +83,7 @@ export class PowerGrid {
   overloaded = false;
   /** mods.powerDemandMul at the last compute(): growth reservations scale by it too. */
   demandMul = 1;
-  /** Relabels so far (tests: labels are cached). */
+  /** Whole relabels (floods of every conductor) so far (tests: labels are cached). */
   relabels = 0;
 
   private readonly queue: Int32Array;
@@ -126,6 +126,22 @@ export class PowerGrid {
   private bldTiles = new Int32Array(1024);
   private bldTileCount = 0;
 
+  // ── Local relabel (Step 9, MEGACITY §11.1 after a player action) ──────────
+  /** comp / members / start hold a whole labelling (false while a relabel is under way). */
+  private labelsValid = false;
+  /** Relabels done by merging a small conductor change into the labels (tests). */
+  localRelabels = 0;
+  /** Visit stamps and group ids of the local search. */
+  private readonly lmark: Uint32Array;
+  private readonly lgrp: Int32Array;
+  private lstamp = 0;
+  /**
+   * Non-building tiles whose flag the next rewrite must set from their component's state even when that state did
+   * not change: tiles that joined a component (added conductors, merged components) and former building footprints.
+   */
+  private pend = new Int32Array(256);
+  private pendN = 0;
+
   constructor(world: Pick<World, 'N' | 'area'>) {
     const area = world.area;
     this.N = world.N;
@@ -145,6 +161,8 @@ export class PowerGrid {
     this.state = new Uint8Array((area >> 1) + 1);
     this.devCount = new Int32Array((area >> 1) + 1);
     this.useCount = new Int32Array((area >> 1) + 1);
+    this.lmark = new Uint32Array(area);
+    this.lgrp = new Int32Array(area);
   }
 
   /** Recompute the grid, write tile.powered / building.powered. Returns true if any tile flipped. */
@@ -167,9 +185,12 @@ export class PowerGrid {
     this.fx1 = -1;
     this.fy1 = -1;
 
-    // 1. Labels: only when the conductor set changed since they were built.
-    if (g.conductorSeen !== this.labelVersion || g.layout.version !== this.labelOwn || this.labelVersion < 0)
-      yield* this.relabel(g, banded);
+    // 1. Labels: only when the conductor set changed since they were built; a small change on the same owned land is
+    //    merged into them (relabelLocal), anything else floods whole.
+    if (g.conductorSeen !== this.labelVersion || g.layout.version !== this.labelOwn || this.labelVersion < 0) {
+      yield K.Label;
+      if (!(this.labelsValid && g.layout.version === this.labelOwn && this.relabelLocal(world, g))) yield* this.relabel(g, banded);
+    }
 
     // 2. Per-component supply and demand (zones in bands, then buildings).
     const { comp, compSupply, compDemand, devCount, useCount, st } = this;
@@ -343,6 +364,9 @@ export class PowerGrid {
    */
   private *relabel(g: SimGrid, banded: boolean): Unit {
     yield K.Label;
+    this.labelsValid = false;
+    this.pendN = 0;
+    g.condRows.fill(0);
     const { comp, members, start, N } = this;
     const area = this.area;
     const version = g.conductorSeen;
@@ -406,7 +430,239 @@ export class PowerGrid {
     this.labelOwn = own;
     this.relabels++;
     this.fullRewrite = true;
+    this.labelsValid = true;
     if (this.brownUnpowered.length < count + 1) this.brownUnpowered = new Int32Array(Math.max(count + 1, this.brownUnpowered.length * 2));
+  }
+
+  /** Largest conductor change (tiles) and search (tiles visited) merged locally; beyond them relabel floods whole. */
+  static readonly LOCAL_CHANGES = 4096;
+  static readonly LOCAL_SEARCH = 24_576;
+
+  /**
+   * Merge the conductor changes since the labels were built into them (Step 9), equal to a whole relabel: the same
+   * partition, labels renumbered in the same order (by each component's lowest tile index), members per component.
+   * Removed conductors go dark here; their components may split, so a search from each tile next to a removed one
+   * (and from each added conductor) runs until at most one search is still open: every finished search is a whole
+   * component, the open one is the rest of the old component(s) it touched, which keeps the largest one's label and
+   * takes the others' members. Tiles that joined a component are written by the next rewrite (`pend`), so a component
+   * whose state did not change is not rewritten. Returns false (nothing usable changed) when the change or the
+   * search is too big; relabel then floods whole.
+   */
+  private relabelLocal(world: World, g: SimGrid): boolean {
+    const { comp, members, start, N, powered } = this;
+    const area = this.area;
+    const { road, zone, bld } = g;
+    const L = g.layout;
+    const { ck, rowAt } = L.all;
+    const rows = g.condRows;
+    const tiles = world.tiles;
+    // 1. What changed: conductors gone (removed) and new (added), on the rows mirrored since the labels were built.
+    const removed: number[] = [];
+    const added: number[] = [];
+    for (let y = L.y0; y <= L.y1; y++) {
+      if (!rows[y]) continue;
+      for (let c = rowAt[y]; c < rowAt[y + 1]; c += 3)
+        for (let i = ck[c], e = ck[c + 1]; i < e; i++) {
+          const is = road[i] !== 0 || zone[i] !== 0 || bld[i] >= 0;
+          if (is === comp[i] >= 0) continue;
+          if (is) added.push(i);
+          else removed.push(i);
+          if (removed.length + added.length > PowerGrid.LOCAL_CHANGES) return false;
+        }
+    }
+    // Former building footprints that still conduct: their flag is the building's until rewritten.
+    this.pendN = 0;
+    for (let k = 0; k < this.bldTileCount; k++) {
+      const i = this.bldTiles[k];
+      if (bld[i] < 0 && (road[i] !== 0 || zone[i] !== 0)) this.pendPush(i);
+    }
+    if (removed.length > 0 || added.length > 0) {
+      // 2. Removed conductors go dark.
+      for (const i of removed) {
+        comp[i] = -1;
+        powered[i] = 0;
+        const t = tiles[i];
+        if (t.powered) {
+          t.powered = false;
+          this.flip(i);
+        }
+      }
+      // 3. The searches.
+      let stamp = (this.lstamp = (this.lstamp + 1) >>> 0);
+      if (stamp === 0) {
+        this.lmark.fill(0);
+        stamp = this.lstamp = 1;
+      }
+      const mark = this.lmark;
+      const grp = this.lgrp;
+      const q = this.queue;
+      const parent: number[] = [];
+      const open: number[] = [];
+      const done: number[] = [];
+      const touched: number[] = [];
+      let tail = 0;
+      let active = 0;
+      const find = (a: number): number => {
+        while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+        return a;
+      };
+      const seed = (i: number) => {
+        if (mark[i] === stamp) return;
+        const gid = parent.length;
+        parent.push(gid);
+        open.push(1);
+        done.push(0);
+        active++;
+        mark[i] = stamp;
+        grp[i] = gid;
+        q[tail++] = i;
+        if (comp[i] >= 0) touched.push(gid, comp[i]);
+      };
+      for (const r of removed) {
+        const x = r % N;
+        if (x > 0 && comp[r - 1] >= 0) seed(r - 1);
+        if (x < N - 1 && comp[r + 1] >= 0) seed(r + 1);
+        if (r >= N && comp[r - N] >= 0) seed(r - N);
+        if (r < area - N && comp[r + N] >= 0) seed(r + N);
+      }
+      for (const a of added) seed(a);
+      let addedLeft = added.length;
+      let head = 0;
+      while (head < tail && (active > 1 || addedLeft > 0)) {
+        const i = q[head++];
+        let ga = find(grp[i]);
+        open[ga]--;
+        if (comp[i] < 0) addedLeft--;
+        const x = i % N;
+        for (let s = 0; s < 4; s++) {
+          let j: number;
+          if (s === 0) {
+            if (x === 0) continue;
+            j = i - 1;
+          } else if (s === 1) {
+            if (x === N - 1) continue;
+            j = i + 1;
+          } else if (s === 2) {
+            if (i < N) continue;
+            j = i - N;
+          } else {
+            if (i >= area - N) continue;
+            j = i + N;
+          }
+          if (!(road[j] !== 0 || zone[j] !== 0 || bld[j] >= 0)) continue;
+          if (mark[j] === stamp) {
+            const gb = find(grp[j]);
+            if (gb !== ga) {
+              parent[gb] = ga;
+              open[ga] += open[gb];
+              active--;
+            }
+          } else {
+            mark[j] = stamp;
+            grp[j] = ga;
+            q[tail++] = j;
+            open[ga]++;
+            if (comp[j] >= 0 && comp[j] !== comp[i]) touched.push(ga, comp[j]);
+          }
+        }
+        if (open[ga] === 0) {
+          done[ga] = 1;
+          active--;
+        }
+        if (tail > PowerGrid.LOCAL_SEARCH) return false;
+      }
+      // 4. Labels: a finished search is a new component; the open one keeps its largest old label.
+      const oldCount = this.compCount;
+      let next = oldCount;
+      const fresh: number[] = new Array(parent.length).fill(-1);
+      let rest = -1;
+      for (let gid = 0; gid < parent.length; gid++) {
+        const r = find(gid);
+        if (r !== gid) continue;
+        if (done[r]) fresh[r] = next++;
+        else rest = r;
+      }
+      let keep = -1;
+      const merged: number[] = [];
+      if (rest >= 0) {
+        for (let k = 0; k < touched.length; k += 2) {
+          if (find(touched[k]) !== rest) continue;
+          const l = touched[k + 1];
+          if (l === keep || merged.includes(l)) continue;
+          if (keep < 0 || start[l + 1] - start[l] > start[keep + 1] - start[keep]) {
+            if (keep >= 0) merged.push(keep);
+            keep = l;
+          } else merged.push(l);
+        }
+        if (keep < 0) return false;
+      }
+      for (let k = 0; k < tail; k++) {
+        const t = q[k];
+        const r = find(grp[t]);
+        if (r !== rest) comp[t] = fresh[r];
+        else if (comp[t] < 0) {
+          comp[t] = keep;
+          this.pendPush(t);
+        }
+      }
+      for (const l of merged)
+        for (let k = start[l]; k < start[l + 1]; k++) {
+          const t = members[k];
+          if (comp[t] !== l) continue;
+          comp[t] = keep;
+          this.pendPush(t);
+        }
+      // 5. Renumber by lowest tile (as the whole flood labels them) and rebuild the member lists; a component's last
+      //    state follows its tiles (a new one has none, so the rewrite writes it whole).
+      const remap = new Int32Array(next).fill(-1);
+      const last = this.state;
+      const cnt = this.devCount;
+      const lastState = this.lastState;
+      let count = 0;
+      const end = rowAt[N];
+      for (let c = 0; c < end; c += 3)
+        for (let i = ck[c], e = ck[c + 1]; i < e; i++) {
+          const t = comp[i];
+          if (t < 0) continue;
+          let n = remap[t];
+          if (n < 0) {
+            n = remap[t] = count++;
+            last[n] = t >= oldCount ? NEW : lastState[t];
+            cnt[n] = 0;
+          }
+          comp[i] = n;
+          cnt[n]++;
+        }
+      let pos = 0;
+      for (let c = 0; c < count; c++) {
+        start[c] = pos;
+        pos += cnt[c];
+        cnt[c] = start[c];
+      }
+      start[count] = pos;
+      for (let c = 0; c < end; c += 3)
+        for (let i = ck[c], e = ck[c + 1]; i < e; i++) {
+          const n = comp[i];
+          if (n >= 0) members[cnt[n]++] = i;
+        }
+      lastState.set(last.subarray(0, count));
+      this.compCount = count;
+      if (this.brownUnpowered.length < count + 1) this.brownUnpowered = new Int32Array(Math.max(count + 1, this.brownUnpowered.length * 2));
+    }
+    rows.fill(0);
+    this.labelVersion = g.conductorSeen;
+    this.labelOwn = L.version;
+    this.localRelabels++;
+    return true;
+  }
+
+  private pendPush(i: number): void {
+    if (this.pendN === this.pend.length) {
+      const grown = new Int32Array(this.pend.length * 2);
+      grown.set(this.pend);
+      this.pend = grown;
+    }
+    this.pend[this.pendN++] = i;
   }
 
   /** The allocation BFS of brownout components (seeded like the old whole-map BFS), resumable. */
@@ -562,6 +818,24 @@ export class PowerGrid {
         }
       }
     }
+    // Tiles that joined a component whose state did not change (relabelLocal): their flags follow it now.
+    if (!full)
+      for (let k = 0; k < this.pendN; k++) {
+        const i = this.pend[k];
+        const c = comp[i];
+        if (bld[i] >= 0 || c < 0) continue;
+        const s = state[c];
+        if (s === BROWN || s !== lastState[c]) continue; // written above
+        const lit = s === LIT ? 1 : 0;
+        powered[i] = lit;
+        const on = lit === 1;
+        const t = tiles[i];
+        if (t.powered !== on) {
+          t.powered = on;
+          this.flip(i);
+        }
+      }
+    this.pendN = 0;
     if (full) this.syncAll = false;
     this.fullRewrite = false;
   }

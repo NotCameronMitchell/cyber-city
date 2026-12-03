@@ -145,6 +145,11 @@ export class SimGrid {
   private readonly rowKinds: Int32Array;
   private readonly rowDirty: Uint8Array;
   /**
+   * Rows mirrored since the power labels were last built (PowerGrid reads and clears it: a conductor change there is
+   * merged into the labels without a whole relabel, Step 9).
+   */
+  readonly condRows: Uint8Array;
+  /**
    * > 0 while the sim writes a tile it mirrors itself (growth's level and ground changes) or one the scan never reads
    * (power's flag flips): those 'tiles' events leave the rows clean, so a day's growth does not make the next partial
    * scan a whole one. Bracket such a write with mirrored++ / mirrored--.
@@ -206,6 +211,23 @@ export class SimGrid {
   readonly dockOf = new Map<number, number>();
 
   private roadSig = 0x7fffffff;
+  /** The road caches were built once (a later change may update them locally). */
+  private roadsBuilt = false;
+  /** Road cache updates done around a small change (tests). */
+  localRoads = 0;
+  /**
+   * Bounding box of tiles whose mirrored road kind changed since the road caches last matched the mirror (Step 9,
+   * MEGACITY §11.1 after a player action): a small box updates the caches around it (localRoadCaches), exactly.
+   */
+  private rbx0 = 0;
+  private rby0 = 0;
+  private rbx1 = -1;
+  private rby1 = -1;
+  /** Scratch for the local updates (grown on demand). */
+  private locDist = new Uint8Array(0);
+  private locNear = new Int32Array(0);
+  private locQueue = new Int32Array(0);
+  private locMark = new Uint8Array(0);
   /** layout.version the road caches were built for: an annex rebuilds them (access may now reach the new land). */
   private roadsLayout = -1;
   /** world.skyVersion the sky caches were built for (−1: never, so a deserialized world always builds them). */
@@ -276,6 +298,7 @@ export class SimGrid {
     this.rowBridges = new Int32Array(this.N);
     this.rowKinds = new Int32Array(this.N * 10);
     this.rowDirty = new Uint8Array(this.N).fill(1);
+    this.condRows = new Uint8Array(this.N).fill(1);
     this.layout = new OwnedLayout(world);
     this.layout.sync(world);
     this.syncTerrain(world);
@@ -374,8 +397,13 @@ export class SimGrid {
     let bridges = this.scanBridges;
     let zc = this.scanZc;
     const { rowSig, rowRoads, rowBridges, rowKinds, rowDirty, N } = this;
+    let bx0 = this.rbx0;
+    let by0 = this.rby0;
+    let bx1 = this.rbx1;
+    let by1 = this.rby1;
     // Per-row shares of the totals (a later partial scan sums them): each row's fingerprint and counts.
     rowDirty.fill(0, y0, y1 + 1);
+    this.condRows.fill(1, y0, y1 + 1);
     let row = -1;
     let rs = 0;
     let rr = 0;
@@ -412,6 +440,21 @@ export class SimGrid {
         const gr = t.ground;
         ground[i] = gr;
         blightW[i] = ab ? (gr === Ground.Rubble ? ruinW : 1) : 0;
+        const nk = t.road ? t.roadKind : K_NONE;
+        if (kind[i] !== nk) {
+          // A changed road kind: grow the box the road caches update around (Step 9).
+          const x = i % N;
+          const y = (i / N) | 0;
+          if (bx1 < bx0) {
+            bx0 = bx1 = x;
+            by0 = by1 = y;
+          } else {
+            if (x < bx0) bx0 = x;
+            if (x > bx1) bx1 = x;
+            if (y < by0) by0 = y;
+            if (y > by1) by1 = y;
+          }
+        }
         if (t.road) {
           const k = t.roadKind;
           road[i] = 1;
@@ -431,6 +474,10 @@ export class SimGrid {
       }
     }
     flushRow();
+    this.rbx0 = bx0;
+    this.rby0 = by0;
+    this.rbx1 = bx1;
+    this.rby1 = by1;
     // Rows of the range with no owned chunk add nothing.
     for (let y = y0; y <= y1; y++)
       if (rowAt[y] === rowAt[y + 1]) {
@@ -465,7 +512,11 @@ export class SimGrid {
     for (const b of world.buildings.values()) list.push(b);
     const roadsChanged = forceRoads || sig !== this.roadSig || this.layout.version !== this.roadsLayout;
     const pending = roadsChanged || world.slotsVersion !== this.slotsSeen || world.skyVersion !== this.skySeen;
-    if (!pending) this.findDocks(world);
+    if (!pending) {
+      this.findDocks(world);
+      // The caches still match the mirror (a kind changed and changed back): nothing to update around.
+      this.rbx1 = -1;
+    }
     return pending;
   }
 
@@ -473,22 +524,278 @@ export class SimGrid {
   scanCaches(world: World, forceRoads: boolean): void {
     const sig = this.scanSig;
     let roadsChanged = false;
+    let local = false;
     if (forceRoads || sig !== this.roadSig || this.layout.version !== this.roadsLayout) {
+      // A small change on the same owned land, away from highways, ramp reach and skyways: update the caches around it
+      // (Step 9; equal to the whole rebuild, tests/road-cache-local.test.ts). Anything else rebuilds them whole.
+      local = !forceRoads && this.layout.version === this.roadsLayout && world.skyVersion === this.skySeen && this.localOk(world);
       this.roadSig = sig;
       this.roadsLayout = this.layout.version;
+      this.roadsBuilt = true;
       roadsChanged = true;
-      this.computeAccessOwned();
-      this.buildRoadCaches();
+      if (local) {
+        this.localRoadCaches(world);
+        this.localRoads++;
+      } else {
+        this.computeAccessOwned();
+        this.buildRoadCaches();
+      }
     }
     if (roadsChanged || world.slotsVersion !== this.slotsSeen) this.computeEdgePoints(world);
-    if (roadsChanged || world.skyVersion !== this.skySeen) {
+    if ((roadsChanged && !local) || world.skyVersion !== this.skySeen) {
       this.skySeen = world.skyVersion;
       this.buildSkyCaches(world);
       this.buildStaticTerms(world);
     }
     this.findDocks(world);
-    // The affordable-quarter flag is a world field so wealth.ts and the inspect panel can read it.
-    if (roadsChanged) world.fields.alleyNear.set(this.alleyNear);
+    // The affordable-quarter flag is a world field so wealth.ts and the inspect panel can read it (localRoadCaches
+    // copies its own rect).
+    if (roadsChanged && !local) world.fields.alleyNear.set(this.alleyNear);
+    this.rbx1 = -1;
+  }
+
+  /** Largest box of changed road tiles updated locally (tiles); a bigger one (a long road drag) rebuilds whole. */
+  static readonly LOCAL_MAX = 48;
+
+  /**
+   * May the road caches update around the changed box? It must be small, and nothing within one tile of it may be a
+   * highway (then or now), in a ramp's highway reach (seeds included), under a skyway or in a sky ramp's reach: those
+   * caches are network-wide (components, BFS lists in order), so a change there rebuilds whole.
+   */
+  private localOk(world: World): boolean {
+    const { rbx0, rby0, rbx1, rby1, N, kind, hwComp, hwReach, skyReach } = this;
+    if (!this.roadsBuilt || rbx1 < rbx0) return false;
+    if (rbx1 - rbx0 >= SimGrid.LOCAL_MAX || rby1 - rby0 >= SimGrid.LOCAL_MAX) return false;
+    const sky = world.sky;
+    const x0 = Math.max(0, rbx0 - 1);
+    const x1 = Math.min(N - 1, rbx1 + 1);
+    for (let y = Math.max(0, rby0 - 1); y <= Math.min(N - 1, rby1 + 1); y++)
+      for (let i = y * N + x0, e = y * N + x1; i <= e; i++)
+        if (kind[i] === HIGHWAY || hwComp[i] >= 0 || hwReach[i] >= 0 || skyReach[i] >= 0 || sky[i] !== 0) return false;
+    return true;
+  }
+
+  /**
+   * The road caches around the changed box B (Step 9), equal to computeAccessOwned + buildRoadCaches +
+   * buildStaticTerms on the whole owned land when localOk holds: link masks on B ⊕ 1; the alley flags and the
+   * avenue / alley terms of roadLv and roadCrime on B ⊕ ROAD_EFFECTS.radius; access on B ⊕ (2·RANGE + 2), from a BFS
+   * over that rect ⊕ (2·RANGE + 2) in the whole pass's seed and neighbour order (a tile's access reads only tiles within
+   * 2·RANGE + 1 of it). Highway, sky and noise caches are unchanged (localOk).
+   */
+  private localRoadCaches(world: World): void {
+    const { N, kind, linkMask, alleyNear, roadLv, roadCrime } = this;
+    const area = N * N;
+    const mask = this.layout.mask;
+    const { rbx0, rby0, rbx1, rby1 } = this;
+    // Link masks.
+    for (let y = Math.max(0, rby0 - 1); y <= Math.min(N - 1, rby1 + 1); y++)
+      for (let x = Math.max(0, rbx0 - 1); x <= Math.min(N - 1, rbx1 + 1); x++) {
+        const i = y * N + x;
+        const k = kind[i];
+        if (k === K_NONE) {
+          linkMask[i] = 0;
+          continue;
+        }
+        let m = 0;
+        if (i >= N && links(k, kind[i - N])) m |= 1;
+        if (x < N - 1 && links(k, kind[i + 1])) m |= 2;
+        if (i < area - N && links(k, kind[i + N])) m |= 4;
+        if (x > 0 && links(k, kind[i - 1])) m |= 8;
+        linkMask[i] = m;
+      }
+    // Alley flags and the road terms of land value and crime on A = B ⊕ R, from alleys and avenues within A ⊕ R.
+    const R = FX.radius;
+    const ax0 = Math.max(0, rbx0 - R);
+    const ay0 = Math.max(0, rby0 - R);
+    const ax1 = Math.min(N - 1, rbx1 + R);
+    const ay1 = Math.min(N - 1, rby1 + R);
+    const aw = ax1 - ax0 + 1;
+    const an = aw * (ay1 - ay0 + 1);
+    if (this.locMark.length < an) this.locMark = new Uint8Array(an * 2);
+    const av = this.locMark;
+    av.fill(0, 0, an);
+    for (let y = ay0; y <= ay1; y++) alleyNear.fill(0, y * N + ax0, y * N + ax1 + 1);
+    for (let y = Math.max(0, ay0 - R); y <= Math.min(N - 1, ay1 + R); y++)
+      for (let x = Math.max(0, ax0 - R); x <= Math.min(N - 1, ax1 + R); x++) {
+        const k = kind[y * N + x];
+        if (k !== ALLEY && k !== AVENUE) continue;
+        const sy0 = Math.max(ay0, y - R);
+        const sy1 = Math.min(ay1, y + R);
+        const sx0 = Math.max(ax0, x - R);
+        const sx1 = Math.min(ax1, x + R);
+        for (let yy = sy0; yy <= sy1; yy++)
+          if (k === ALLEY) alleyNear.fill(1, yy * N + sx0, yy * N + sx1 + 1);
+          else av.fill(1, (yy - ay0) * aw + sx0 - ax0, (yy - ay0) * aw + sx1 - ax0 + 1);
+      }
+    const sky = world.sky;
+    const RR = SKY.lvRampRadius;
+    const { skyList, skyCount } = this;
+    for (let y = ay0; y <= ay1; y++)
+      for (let x = ax0; x <= ax1; x++) {
+        const i = y * N + x;
+        if (!mask[i]) continue;
+        const a = av[(y - ay0) * aw + x - ax0];
+        const al = alleyNear[i];
+        roadLv[i] = (a ? FX.avenueLv : 0) + (al ? FX.alleyLv : 0) + (sky[i] & SKY_LINKS ? SKY.lvUnder : 0);
+        roadCrime[i] = (a ? FX.avenueCrime : 0) + (al ? FX.alleyCrime : 0);
+      }
+    // Active sky ramps lift land value within lvRampRadius (once per tile), as buildStaticTerms.
+    av.fill(0, 0, an);
+    let ramps = false;
+    for (let k = 0; k < skyCount; k++) {
+      const r = skyList[k];
+      if ((sky[r] & SKY_RAMP) === 0 || !rampGround(kind[r])) continue;
+      const rx = r % N;
+      const ry = (r / N) | 0;
+      const sy0 = Math.max(ay0, ry - RR);
+      const sy1 = Math.min(ay1, ry + RR);
+      const sx0 = Math.max(ax0, rx - RR);
+      const sx1 = Math.min(ax1, rx + RR);
+      if (sy0 > sy1 || sx0 > sx1) continue;
+      ramps = true;
+      for (let yy = sy0; yy <= sy1; yy++) av.fill(1, (yy - ay0) * aw + sx0 - ax0, (yy - ay0) * aw + sx1 - ax0 + 1);
+    }
+    if (ramps)
+      for (let y = ay0; y <= ay1; y++)
+        for (let x = ax0; x <= ax1; x++) {
+          const i = y * N + x;
+          if (mask[i] && av[(y - ay0) * aw + x - ax0]) roadLv[i] += SKY.lvRamp;
+        }
+    const wa = world.fields.alleyNear;
+    for (let y = ay0; y <= ay1; y++) wa.set(alleyNear.subarray(y * N + ax0, y * N + ax1 + 1), y * N + ax0);
+    this.localAccess();
+  }
+
+  /** computeAccessOwned around the changed box (localRoadCaches). */
+  private localAccess(): void {
+    const { N, kind, roadDist, nearestRoad } = this;
+    const mask = this.layout.mask;
+    const M = 2 * RANGE + 2;
+    const ix0 = Math.max(0, this.rbx0 - M);
+    const iy0 = Math.max(0, this.rby0 - M);
+    const ix1 = Math.min(N - 1, this.rbx1 + M);
+    const iy1 = Math.min(N - 1, this.rby1 + M);
+    const ox0 = Math.max(0, ix0 - M);
+    const oy0 = Math.max(0, iy0 - M);
+    const ox1 = Math.min(N - 1, ix1 + M);
+    const oy1 = Math.min(N - 1, iy1 + M);
+    const W = ox1 - ox0 + 1;
+    const H = oy1 - oy0 + 1;
+    const n = W * H;
+    if (this.locDist.length < n) {
+      this.locDist = new Uint8Array(n * 2);
+      this.locNear = new Int32Array(n * 2);
+      this.locQueue = new Int32Array(n * 2);
+    }
+    const dist = this.locDist;
+    const near = this.locNear;
+    const queue = this.locQueue;
+    dist.fill(NO_ROAD, 0, n);
+    let head = 0;
+    let tail = 0;
+    for (const k of SEED_KINDS)
+      for (let y = oy0; y <= oy1; y++)
+        for (let x = ox0; x <= ox1; x++) {
+          const i = y * N + x;
+          if (kind[i] !== k) continue;
+          const l = (y - oy0) * W + x - ox0;
+          dist[l] = 0;
+          near[l] = i;
+          queue[tail++] = l;
+        }
+    // The whole pass's neighbour order (rows above, beside, below; left to right), bounded by the rect.
+    while (head < tail) {
+      const l = queue[head++];
+      const d = dist[l];
+      if (d >= RANGE) continue;
+      const lx = l % W;
+      const ly = (l / W) | 0;
+      const g = (ly + oy0) * N + lx + ox0;
+      const src = near[l];
+      const nd = d + 1;
+      const lf = lx > 0;
+      const rt = lx < W - 1;
+      if (ly > 0) {
+        const u = l - W;
+        const gu = g - N;
+        if (lf && dist[u - 1] === NO_ROAD && mask[gu - 1]) {
+          dist[u - 1] = nd;
+          near[u - 1] = src;
+          queue[tail++] = u - 1;
+        }
+        if (dist[u] === NO_ROAD && mask[gu]) {
+          dist[u] = nd;
+          near[u] = src;
+          queue[tail++] = u;
+        }
+        if (rt && dist[u + 1] === NO_ROAD && mask[gu + 1]) {
+          dist[u + 1] = nd;
+          near[u + 1] = src;
+          queue[tail++] = u + 1;
+        }
+      }
+      if (lf && dist[l - 1] === NO_ROAD && mask[g - 1]) {
+        dist[l - 1] = nd;
+        near[l - 1] = src;
+        queue[tail++] = l - 1;
+      }
+      if (rt && dist[l + 1] === NO_ROAD && mask[g + 1]) {
+        dist[l + 1] = nd;
+        near[l + 1] = src;
+        queue[tail++] = l + 1;
+      }
+      if (ly < H - 1) {
+        const b = l + W;
+        const gb = g + N;
+        if (lf && dist[b - 1] === NO_ROAD && mask[gb - 1]) {
+          dist[b - 1] = nd;
+          near[b - 1] = src;
+          queue[tail++] = b - 1;
+        }
+        if (dist[b] === NO_ROAD && mask[gb]) {
+          dist[b] = nd;
+          near[b] = src;
+          queue[tail++] = b;
+        }
+        if (rt && dist[b + 1] === NO_ROAD && mask[gb + 1]) {
+          dist[b + 1] = nd;
+          near[b + 1] = src;
+          queue[tail++] = b + 1;
+        }
+      }
+    }
+    // Pass B: alleys reach 1 tile and only where nothing else does.
+    for (let y = oy0; y <= oy1; y++)
+      for (let x = ox0; x <= ox1; x++) {
+        const a = y * N + x;
+        if (kind[a] !== ALLEY) continue;
+        const la = (y - oy0) * W + x - ox0;
+        if (dist[la] === NO_ROAD) {
+          dist[la] = 0;
+          near[la] = a;
+        }
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < oy0 || ny > oy1) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < ox0 || nx > ox1 || (dx === 0 && dy === 0)) continue;
+            const lj = (ny - oy0) * W + nx - ox0;
+            if (dist[lj] === NO_ROAD && mask[ny * N + nx]) {
+              dist[lj] = 1;
+              near[lj] = a;
+            }
+          }
+        }
+      }
+    for (let y = iy0; y <= iy1; y++)
+      for (let x = ix0; x <= ix1; x++) {
+        const l = (y - oy0) * W + x - ox0;
+        const i = y * N + x;
+        const d = dist[l];
+        roadDist[i] = d;
+        nearestRoad[i] = d === NO_ROAD ? -1 : near[l];
+      }
   }
 
   /**
@@ -758,23 +1065,37 @@ export class SimGrid {
   private computeEdgePoints(world: World): void {
     this.slotsSeen = world.slotsVersion;
     const { N, kind, water } = this;
-    const segs = world.segs;
     const open = (x: number, y: number) => !world.isOwned(x, y);
     let pts = 0;
-    for (let s = 0; s < world.segCount; s += 2)
-      for (let i = segs[s]; i < segs[s + 1]; i++) {
-        const k = kind[i];
-        if (k === K_NONE || water[i]) continue;
-        const x = i % N;
-        const y = (i / N) | 0;
-        if (
-          (open(x, y - 1) && y + 1 < N && links(k, kind[i + N])) ||
-          (open(x, y + 1) && y > 0 && links(k, kind[i - N])) ||
-          (open(x - 1, y) && x + 1 < N && links(k, kind[i + 1])) ||
-          (open(x + 1, y) && x > 0 && links(k, kind[i - 1]))
-        )
-          pts += EDGE_POINTS[k] ?? 0;
+    // Only a tile with a locked or off-map 4-neighbour can count: walk each owned slot's rim once (Step 9: the whole
+    // owned land cost ≈ 0.7 ms at 25 districts on every road change).
+    const R = world.region;
+    const S = 64;
+    const point = (x: number, y: number) => {
+      const i = y * N + x;
+      const k = kind[i];
+      if (k === K_NONE || water[i]) return;
+      if (
+        (open(x, y - 1) && y + 1 < N && links(k, kind[i + N])) ||
+        (open(x, y + 1) && y > 0 && links(k, kind[i - N])) ||
+        (open(x - 1, y) && x + 1 < N && links(k, kind[i + 1])) ||
+        (open(x + 1, y) && x > 0 && links(k, kind[i - 1]))
+      )
+        pts += EDGE_POINTS[k] ?? 0;
+    };
+    for (let s = 0; s < R * R; s++) {
+      if (!world.slotOwned[s]) continue;
+      const x0 = (s % R) * S;
+      const y0 = ((s / R) | 0) * S;
+      for (let x = x0; x < x0 + S; x++) {
+        point(x, y0);
+        point(x, y0 + S - 1);
       }
+      for (let y = y0 + 1; y < y0 + S - 1; y++) {
+        point(x0, y);
+        point(x0 + S - 1, y);
+      }
+    }
     const cap = EDGE.cap + EDGE.perDistrict * Math.max(0, world.districts.owned.length - 1);
     this.edgePoints = pts > cap ? cap : pts;
   }
