@@ -65,7 +65,8 @@ describe('performance', () => {
 
   // MEGACITY §11.1 (WP-1): the sim at 1, 9 and 25 districts (the megacity fixture: §2.1's fill per owned slot). Whole-day
   // step() and recomputeAll() are best-of-batches (the container is shared, §2.1); recomputeAround is the median of 12
-  // small actions' rects, best of 3 rounds. Locally the megacity rows get 1.5× (the suite runs files in parallel), CI 3×.
+  // small actions' rects, best of 3 rounds. Locally the megacity rows get 1.5×, CI 3×. This file and life-fx.test.ts run
+  // in vite.config.ts's 'timing' project: one fork, after every other file (S9fix), so no parallel file shares the CPU.
   const mega = (globalThis as any).process?.env?.CI ? 3 : 1.5;
   // `around` is §11.1's budget after a player action; `aroundNow` the bound this build meets after a REAL action (a
   // bulldoze, a sim day between actions). Step 9 updates the road caches, power labels and (with no day between
@@ -84,16 +85,18 @@ describe('performance', () => {
     for (let i = 0; i < 40; i++) sim.step();
     const batch = n >= 25 ? 15 : 40;
     // Best of batches: under the parallel suite one 25-district batch in four could read 17–22 ms (carry 56); eight
-    // batches find a quiet one without moving the budget.
+    // batches find a quiet one without moving the budget. While a figure is over its line (a busy or preempted VM: the
+    // 9-district step read 7.2 ms once in the full suite's timing group, 4.4–4.7 alone; S9fix) up to three times as many.
     const batches = n >= 25 ? 8 : 4;
+    const lines = { step: budget.step * mega, all: budget.all * mega, around: budget.aroundNow * mega };
     let stepMs = Infinity;
-    for (let b = 0; b < batches; b++) {
+    for (let b = 0; b < batches * 3 && (b < batches || stepMs >= lines.step); b++) {
       const t0 = performance.now();
       for (let i = 0; i < batch; i++) sim.step();
       stepMs = Math.min(stepMs, (performance.now() - t0) / batch);
     }
     let allMs = Infinity;
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < 12 && (b < 4 || allMs >= lines.all); b++) {
       const t0 = performance.now();
       sim.recomputeAll();
       allMs = Math.min(allMs, performance.now() - t0);
@@ -103,7 +106,7 @@ describe('performance', () => {
     let aroundMs = Infinity;
     let seed = 17;
     const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 6 && (round < 3 || aroundMs >= lines.around); round++) {
       const around: number[] = [];
       while (around.length < 12) {
         const slot = w.districts.owned[Math.floor(rnd() * w.districts.owned.length)];
@@ -121,9 +124,9 @@ describe('performance', () => {
     console.info(
       `[perf] ${_name}: step ${stepMs.toFixed(2)} ms · recomputeAll ${allMs.toFixed(2)} ms · recomputeAround after an action ${aroundMs.toFixed(2)} ms (§11.1 ${budget.around})`,
     );
-    expect(stepMs).toBeLessThan(budget.step * mega);
-    expect(allMs).toBeLessThan(budget.all * mega);
-    expect(aroundMs).toBeLessThan(budget.aroundNow * mega);
+    expect(stepMs).toBeLessThan(lines.step);
+    expect(allMs).toBeLessThan(lines.all);
+    expect(aroundMs).toBeLessThan(lines.around);
   }, 120_000);
 
   // MEGACITY §11.1 "recomputeAll (annex)" in its real use: right after an annex, with the road caches, power labels and
@@ -167,11 +170,13 @@ describe('performance', () => {
     for (let i = 0; i < 20; i++) sim.step();
     const perFrame = 16 / 60;
     let dropped = 0;
-    // Two rounds; each figure is its better round (a preempted frame on a busy container rarely repeats).
-    // (Alone, at 25 districts: p95 ≈ 4.4 ms, max ≈ 5.3 ms; WP-1 report.)
+    // Two rounds, up to four while a figure is over its line; each figure is its best round (a preempted frame on a
+    // busy container rarely repeats). (Alone, at 25 districts: p95 ≈ 4.4 ms, max ≈ 5.3 ms; WP-1 report.)
+    const p95Line = budget.p95 * mega;
+    const maxLine = (budget.max + SLICE.unitMaxNodeMs) * mega;
     let p95 = Infinity;
     let max = Infinity;
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; round < 4 && (round < 2 || p95 >= p95Line || max >= maxLine); round++) {
       let due = 0;
       let days = 0;
       const frames: number[] = [];
@@ -202,8 +207,8 @@ describe('performance', () => {
       max = Math.min(max, frames[frames.length - 2]);
     }
     console.info(`[perf] speed 3, ${_name}: frame p95 ${p95.toFixed(2)} ms · max ${max.toFixed(2)} ms · day ${sim.dayEstimate.toFixed(2)} ms · dropped ${dropped}`);
-    expect(p95).toBeLessThan(budget.p95 * mega);
-    expect(max).toBeLessThan((budget.max + SLICE.unitMaxNodeMs) * mega);
+    expect(p95).toBeLessThan(p95Line);
+    expect(max).toBeLessThan(maxLine);
     expect(dropped).toBe(0);
   }, 120_000);
 
@@ -230,12 +235,15 @@ describe('performance', () => {
       g.update(1 / 60);
     };
     for (let f = 0; f < 240; f++) frame(); // warm: a month end, the bands, the district hook
+    const lines = { p95: budget.p95 * mega, max: (budget.max + SLICE.unitMaxNodeMs) * mega, monthP95: budget.monthP95 * mega, monthMax: budget.monthMax * mega };
     let p95 = Infinity;
     let max = Infinity;
     let monthP95 = Infinity;
     let monthMax = Infinity;
     const dropped0 = g.droppedDays;
-    for (let round = 0; round < 2; round++) {
+    // Two rounds, up to four while a figure is over its line (a busy container), each figure its best round.
+    const over = () => p95 >= lines.p95 || max >= lines.max || monthP95 >= lines.monthP95 || monthMax >= lines.monthMax;
+    for (let round = 0; round < 4 && (round < 2 || over()); round++) {
       const frames: number[] = [];
       const months: number[] = [];
       let after = false;
@@ -255,10 +263,10 @@ describe('performance', () => {
     console.info(
       `[perf] Game.update speed 3, ${_name}: frame p95 ${p95.toFixed(2)} · max ${max.toFixed(2)} ms · month-end frames p95 ${monthP95.toFixed(2)} · max ${monthMax.toFixed(2)} ms · day ${g.sim.dayEstimate.toFixed(2)} ms · dropped ${g.droppedDays - dropped0}`,
     );
-    expect(p95).toBeLessThan(budget.p95 * mega);
-    expect(max).toBeLessThan((budget.max + SLICE.unitMaxNodeMs) * mega);
-    expect(monthP95).toBeLessThan(budget.monthP95 * mega);
-    expect(monthMax).toBeLessThan(budget.monthMax * mega);
+    expect(p95).toBeLessThan(lines.p95);
+    expect(max).toBeLessThan(lines.max);
+    expect(monthP95).toBeLessThan(lines.monthP95);
+    expect(monthMax).toBeLessThan(lines.monthMax);
     expect(g.droppedDays - dropped0).toBe(0);
   }, 120_000);
 

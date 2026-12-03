@@ -24,6 +24,7 @@ import { ambienceAt, NO_AMBIENCE, setAmbience } from '../audio/ambience';
 import type { ToastAction } from '../game/events';
 import type { Game } from '../game/game';
 import type { Selection } from '../game/types';
+import { districtTitle } from '../game/districts/goals';
 import { pointerActivity } from '../input/gestures';
 import type { Camera } from '../render/camera';
 import { mapBus, skyBus } from '../input/mapbus';
@@ -50,7 +51,7 @@ import './story/story.css';
 import { ShortcutSheet, keyHintsShown, loadKeyLayout } from './shortcuts';
 import { StoryRail } from './story/storyRail';
 import { Ticker } from './ticker';
-import { Tips, newsTip, type TipId } from './tips';
+import { MOUSE_QUERY, Tips, newsTip, type TipId } from './tips';
 import { TIP_QUERY, Tooltips } from './tooltip';
 import { traySections, type CategoryId } from './tools';
 import { TransferUI } from './transfer';
@@ -232,6 +233,9 @@ export class UI {
     // flies in to a new district (a tap that skips the fly-in lets it show at once).
     this.banner.held = () => this.story.busy || this.modals.depth > 0 || this.cityMap.isOpen || mapBus.flyIn !== null;
     this.toasts.held = () => this.story.holdsToasts;
+    // A milestone or moment banner on screen: plain toasts wait for it (they printed over its kicker and title).
+    this.toasts.quiet = () => this.banner.isShowing;
+    this.story.mapOpen = () => this.cityMap.isOpen;
     // One item at a time (EXPANSION §7.6): never over a tray, drag, confirm, story surface, message banner or dialog.
     this.tips = new Tips(this.dock.tipSlot, (id) => this.tipBlocked(id));
 
@@ -281,6 +285,14 @@ export class UI {
       if (typeof tq.addEventListener === 'function') tq.addEventListener('change', onTq);
       else tq.addListener(onTq);
       onTq();
+    }
+    // Tips say "Click" for "Tap" with a mouse (a PC); touch keeps Appendix A's words.
+    const pq = typeof matchMedia === 'function' ? matchMedia(MOUSE_QUERY) : null;
+    if (pq) {
+      const onPq = () => (this.tips.mouse = pq.matches);
+      if (typeof pq.addEventListener === 'function') pq.addEventListener('change', onPq);
+      else pq.addListener(onPq);
+      onPq();
     }
 
     this.wireEvents();
@@ -554,7 +566,7 @@ export class UI {
       this.cityMap.refresh();
       this.dock.syncCategories();
       this.tips.show('annexed');
-      if (e.kind === 'skeleton') this.tips.show('frame');
+      if (e.kind === 'skeleton') this.tips.show('frame', districtTitle(this.game.world, e.slot));
     });
     on('speed', () => this.hud.syncSpeed());
     on('select', (sel) => {
@@ -773,6 +785,8 @@ export class UI {
     setClass(this.root, 'is-citymap', open);
     this.tips.moveTo(open ? this.cityMap.tipSlot : this.dock.tipSlot);
     if (open) {
+      // A story message banner waits until the map closes (it would cover the district sheet's lobby and ANNEXING rows).
+      this.story.parkBanner();
       // The grant tip said "open the City map": done. The map's own tip takes its place at once.
       this.tips.resolve('grant');
       this.tips.onCityMap();

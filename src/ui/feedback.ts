@@ -87,6 +87,12 @@ export class Toasts {
    * Night, ending screen): non-error toasts wait and show afterwards.
    */
   held: () => boolean = () => false;
+  /**
+   * True while a milestone or moment banner shows: plain (no button) non-error toasts wait and show after it, and the
+   * ones on screen step aside, so the stack never prints over the banner's kicker and title. A toast with a button
+   * (Undo, Watch …) still shows where it would: its window runs and the finger expects it there.
+   */
+  quiet: () => boolean = () => false;
   /** Toast buttons; without hooks an action toast shows as plain text. */
   hooks: ToastActionHooks | null = null;
 
@@ -95,7 +101,7 @@ export class Toasts {
   }
 
   push(text: string, kind: ToastKind = 'info', action?: ToastAction): void {
-    if (kind !== 'error' && this.held()) {
+    if (kind !== 'error' && (this.held() || (!(action && this.hooks) && this.quiet()))) {
       const w = action ? undefined : this.waiting.find((t) => t.text === text && !t.action);
       if (w) w.count++;
       else {
@@ -161,12 +167,20 @@ export class Toasts {
   /** Per frame (cheap): hide live toasts while held, release the waiting ones once nothing full-screen is up. */
   flush(): void {
     const held = this.held();
+    const quiet = !held && this.quiet();
     setClass(this.el, 'is-held', held);
+    setClass(this.el, 'is-quiet', quiet);
     // An action that can no longer run (undo window closed, launch gone) takes its toast with it.
     if (this.hooks) for (const t of this.live) if (t.action && !this.hooks.alive(t.action.id)) this.dismiss(t, false);
     if (!this.waiting.length || held) return;
     const now = performance.now();
+    const still: WaitingToast[] = [];
     for (const t of this.waiting.splice(0)) {
+      // Under a banner only the toasts with a button come out; the plain ones keep waiting, in order.
+      if (quiet && !(t.action && this.hooks)) {
+        still.push(t);
+        continue;
+      }
       if (t.action) {
         // Watch follows the launch lead (unpaused seconds), not the wall clock: it is stale only once the lead is gone.
         const watch = t.action.id === 'watch';
@@ -177,6 +191,7 @@ export class Toasts {
       }
       for (let i = 0; i < t.count; i++) this.push(t.text, t.kind);
     }
+    this.waiting.unshift(...still);
   }
 
   private arm(t: ToastEntry, kind: ToastKind): void {

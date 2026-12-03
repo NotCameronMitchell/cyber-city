@@ -1608,6 +1608,7 @@ The rail hides while a sheet or card is open.
 - A 44 px banner slides up from the story rail: sigil (28 px), a kicker ("INCOMING · BASALT", "ULTIMATUM · KITES", "MESSAGE · MOTH", "SILT LOG RECOVERED") and the card title. The game keeps running.
 - **Tap** opens the card. **Swipe down** dismisses it; it keeps waiting (COMMS, or the goal chip for story messages).
 - It auto-hides after 6 s. Only one banner shows at a time. While a story message waits unread, the banner comes back every 150 s of play.
+- It never shows over a card, a story sheet or the City map: a message that arrives while one is open waits and shows once it closes, and a banner on screen when the City map opens steps back and returns after (on a phone it covered the district sheet's lobby and ANNEXING rows; S9fix).
 
 ### 8.4 Chapter title card
 

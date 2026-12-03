@@ -22,8 +22,9 @@ import { Rng } from '../src/game/rng';
 import { evalCond, storyContent } from '../src/game/story/conditions';
 import type { EndingId, FactionId } from '../src/game/story/types';
 import type { BuildingType, Region, SaveData, StoryPace } from '../src/game/types';
-import { cachedMegacity, favour, megacitySim, minutesOfIncome, playMega, powerOf, type MegaPick, type MegaRun } from './megacity-fixture';
+import { cachedMegacity, favour, megacitySim, minutesOfIncome, playMegaAsync, powerOf, type MegaPick, type MegaRun } from './megacity-fixture';
 import { measureSave } from './megacity-s1';
+import { yieldToLoop } from './yield';
 
 const env: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MEASURE = env.MEASURE === '1';
@@ -113,7 +114,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
   it.skipIf(!want('D1'))('M2 D1: MegaMayor, 3×3, Relaxed, speed 1, to Charter Night + 60 min (3 seeds)', async () => {
     const runs: MegaRun[] = [];
     for (const seed of SEEDS) {
-      const { run } = playMega({ region: 3, seed, pace: 'relaxed', afterEndingSec: 3600 });
+      const { run } = await playMegaAsync({ region: 3, seed, pace: 'relaxed', afterEndingSec: 3600 });
       await dump(`D1-${seed}`, run);
       runs.push(run);
     }
@@ -122,7 +123,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
 
   it.skipIf(!want('D1s3'))('M2 D1 speed 3: MegaMayor, 3×3, Relaxed, speed 3, to Charter Night + 60 min (seed 2091)', async () => {
     // 16 days a second: the harness's default 144,000-day cap would end the run 9,000 s in, a few minutes past the ending.
-    const { run } = playMega({ region: 3, seed: 2091, pace: 'relaxed', secPerDay: 1 / 16, afterEndingSec: 3600, maxDays: 220_000 });
+    const { run } = await playMegaAsync({ region: 3, seed: 2091, pace: 'relaxed', secPerDay: 1 / 16, afterEndingSec: 3600, maxDays: 220_000 });
     await dump('D1s3-2091', run);
     console.log(`D1 speed 3\n${row('seed 2091', run)}\n${sizes([run]).join('\n')}`);
   }, 7_200_000);
@@ -130,7 +131,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
   for (const buy of [false, true])
     for (const seed of SEEDS)
       it.skipIf(!want(buy ? 'D15buy' : 'D15'))(`M2 D1-5: MegaMayor, 5×5, Relaxed, to Charter Night + 4 h, ${buy ? 'buying' : 'never buying'}, seed ${seed}`, async () => {
-        const { run } = playMega({ region: 5, seed, pace: 'relaxed', afterEndingSec: 4 * 3600, buy });
+        const { run } = await playMegaAsync({ region: 5, seed, pace: 'relaxed', afterEndingSec: 4 * 3600, buy });
         await dump(`D15${buy ? 'buy' : ''}-${seed}`, run);
         console.log(`D1-5 ${buy ? 'buying' : 'no buying'} (step ${DISTRICT_PRICE_STEP})\n${row(`seed ${seed}`, run)}\npurchases ${purchases(run)}\n${sizes([run]).join('\n')}`);
       }, 7_200_000);
@@ -141,7 +142,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
     const seeds = (env.MEASURE_D4_SEEDS ?? '2091').split(',').map(Number);
     const paces = (env.MEASURE_D4_PACES ?? 'relaxed,normal,brisk').split(',') as StoryPace[];
     for (const seed of seeds) for (const pace of paces) {
-      const { run } = playMega({ region: 3, seed, pace, annex: false, afterEndingSec: 600 });
+      const { run } = await playMegaAsync({ region: 3, seed, pace, annex: false, afterEndingSec: 600 });
       await dump(`D4-${pace}${seed === 2091 ? '' : `-${seed}`}`, run);
       lines.push(`${pace}${seed === 2091 ? '' : ` seed ${seed}`}: ${row('no annex', run)} | grants waiting ${run.final.owned === 1 ? 'yes' : 'no'} | approval by year ${run.years.map((y) => y.approval.toFixed(0)).join(' ')}`);
     }
@@ -182,7 +183,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
       for (const [id, pick] of Object.entries(POLICY) as [EndingId, MegaPick][]) {
         if (env.MEASURE_ENDING && env.MEASURE_ENDING !== id) continue;
         // A player after Ironwork leases Tarmac Reach to Basalt; every other policy keeps the harness's Nacre lease.
-        const { run, game } = playMega({ region: 3, seed: 2091, pace, afterEndingSec: 0, pick, stopAtCharterNight: true, lease: id === 'ironwork' ? 'basalt' : 'nacre', annex: env.MEASURE_ANNEX !== 'off', builds: env.MEASURE_BUILDS === 'off' ? undefined : BUILDS[id as Exclude<EndingId, 'quiet'>], sponsor: id === 'ironwork' ? 'basalt' : undefined, taxRate: TAX[id] });
+        const { run, game } = await playMegaAsync({ region: 3, seed: 2091, pace, afterEndingSec: 0, pick, stopAtCharterNight: true, lease: id === 'ironwork' ? 'basalt' : 'nacre', annex: env.MEASURE_ANNEX !== 'off', builds: env.MEASURE_BUILDS === 'off' ? undefined : BUILDS[id as Exclude<EndingId, 'quiet'>], sponsor: id === 'ironwork' ? 'basalt' : undefined, taxRate: TAX[id] });
         await dump(`END-${pace}-${id}`, run.charterNight);
         const cn = run.charterNight;
         const c = cn?.claims.find((x) => x.id === id);
@@ -203,7 +204,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
       console.log(`Endings\n${lines.join('\n')}`);
     }, 3_600_000);
 
-  it.skipIf(!want('M3'))('M3: the fixture at 1, 3, 5, 9 (3×3) and 1, 9, 25 (5×5) districts', () => {
+  it.skipIf(!want('M3'))('M3: the fixture at 1, 3, 5, 9 (3×3) and 1, 9, 25 (5×5) districts', async () => {
     const lines: string[] = ['region n | step p50/p95/max | recomputeAll p50/max | after an action p50/p95 | restore p50 | save KB'];
     const cases: [Region, number, ('off' | 'auto' | 'forced')?][] = [
       [3, 1],
@@ -217,6 +218,7 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
       [5, 25, 'forced'],
     ];
     for (const [region, n, sleep] of cases) {
+      await yieldToLoop(); // a turn between cases (vitest's RPC timeout, tests/yield.ts)
       const w = cachedMegacity(region, n);
       const sim = megacitySim(w, true);
       if (sleep) sim.sleep = sleep;

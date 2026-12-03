@@ -6,7 +6,7 @@
 //   rail          always visible above the toolbar (dock slot)
 //   card          beats, faction / ⚑ / system cards, logs, ending cards
 //   banner        a message arrived: a COMMS card or a story message (one at a
-//                 time, never over a card); repeats gently while a story
+//                 time, never over a card or the City map); repeats gently while a story
 //                 message waits unread (docs/PACING.md)
 //   title         chapter title card (over everything; longer with a summary).
 //                 While it shows, the director holds story and urgent cards
@@ -83,6 +83,11 @@ export class StoryUI {
   onView: (() => void) | null = null;
   /** The player read a waiting message from a sheet (§14.1): the UI root tells the side panels, so Back returns there. */
   onReadFrom: ((from: 'goals' | 'comms') => void) | null = null;
+  /**
+   * The City map is open (set by the UI root). A message banner waits while it is: on a phone it would cover the district
+   * sheet's lobby line and its ANNEXING row, the two things read before an annex. Tips and milestone banners wait too.
+   */
+  mapOpen: () => boolean = () => false;
 
   constructor(private readonly ctx: UIContext) {
     this.rail = new StoryRail(ctx, {
@@ -309,11 +314,21 @@ export class StoryUI {
   }
 
   private queueBanner(id: string): void {
-    if (this.held || this.card.isOpen || this.title.isOpen || this.sheet === 'comms' || this.charter.isOpen || this.ending.isOpen) {
+    if (this.held || this.card.isOpen || this.title.isOpen || this.sheet === 'comms' || this.charter.isOpen || this.ending.isOpen || this.mapOpen()) {
       this.bannerWaiting = id;
       return;
     }
     this.showBanner(id);
+  }
+
+  /**
+   * The City map opened: a message banner on screen steps back and shows again once the map closes (it would sit over
+   * the district sheet). Called by the UI root.
+   */
+  parkBanner(): void {
+    if (!this.banner.isOpen || !this.banner.id) return;
+    this.bannerWaiting = this.banner.id;
+    this.banner.hide(true);
   }
 
   /** The banner for a message still waiting (from the director's banner, or the message list). */
@@ -433,16 +448,16 @@ export class StoryUI {
             this.layout();
           }
         }
-      } else if (this.bannerWaiting && !this.sheet && !this.charter.isOpen && !this.ending.isOpen) {
+      } else if (this.bannerWaiting && !this.sheet && !this.charter.isOpen && !this.ending.isOpen && !this.mapOpen()) {
         const id = this.bannerWaiting;
         this.bannerWaiting = null;
         if (v.messages.some((m) => m.id === id)) this.showBanner(id);
       }
     }
     // Gentle re-cue: while a story message waits unread and nothing else is up, the banner
-    // comes back every couple of minutes of play (never while paused or over a surface).
+    // comes back every couple of minutes of play (never while paused, over a surface or over the City map).
     const msg = v.messages.find((m) => m.slot === 'story');
-    if (!msg || this.busy || this.banner.isOpen || this.ctx.game.speed === 0 || this.ctx.modals.depth > 0) {
+    if (!msg || this.busy || this.banner.isOpen || this.ctx.game.speed === 0 || this.ctx.modals.depth > 0 || this.mapOpen()) {
       if (!msg) this.cueAge = 0;
       return;
     }

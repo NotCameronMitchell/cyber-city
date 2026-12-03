@@ -1,6 +1,6 @@
 // MEGACITY §6.4 / §3.11 / §11.5 WP-6: life and atmosphere — settings, caps, LOD, low quality, lower detail, the view
 // band, R0 for the street index, and the §11.1 life budget (Node, canvas mock, 3× slack).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DAY_CYCLE_SECONDS } from '../src/game/config';
 import { DEFAULT_SETTINGS, Game } from '../src/game/game';
 import { cityLifeOn, crowdsOn, weatherOf, weatherPatch, withLifeDefaults } from '../src/game/settings';
@@ -115,8 +115,23 @@ function wetCity(region: Region, seed = 4321): unknown {
 }
 const wet3 = wetCity(3);
 
+/** A seeded stand-in for Math.random (mulberry32): the street traffic's spawns, kinds and lanes are cosmetic draws. */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 describe('caps and LOD (§6.4)', () => {
   it('crowds ≤ 300 at zoom ≥ 0.8 and none below; cars of every §6.4 kind; drones over the Market streets', async () => {
+    // Seeded draws (S9fix): a police cruiser is a 16% draw on the few spawns near a precinct in view (1–4 in 600
+    // frames), so on Math.random the row read 0 police now and then in the full suite.
+    const rnd = vi.spyOn(Math, 'random').mockImplementation(seededRandom(0x5eed));
     const { r, cam, fx, frames, g } = await scene(busy(), { zoom: 1 });
     try {
       g.setSpeed(1);
@@ -147,6 +162,7 @@ describe('caps and LOD (§6.4)', () => {
       expect(mockStats.errors).toEqual([]);
     } finally {
       r.destroy();
+      rnd.mockRestore();
     }
   }, 60_000);
 
@@ -417,9 +433,13 @@ describe.each([
       const idx = new StreetIndex();
       idx.invalidate(g.world);
       idx.refresh(g.world, { x0: 0, y0: 0, x1: 20, y1: 20 });
-      const t0 = performance.now();
-      for (let k = 0; k < 2000; k++) idx.invalidate(g.world, { x0: (k * 7) % g.world.N, y0: (k * 13) % g.world.N, x1: ((k * 7) % g.world.N) + 2, y1: ((k * 13) % g.world.N) + 2 });
-      const burst = performance.now() - t0;
+      // The best of three bursts: a busy container can preempt one (S9fix: 3.7 ms read once under the full suite).
+      let burst = Infinity;
+      for (let rep = 0; rep < 3; rep++) {
+        const t0 = performance.now();
+        for (let k = 0; k < 2000; k++) idx.invalidate(g.world, { x0: (k * 7) % g.world.N, y0: (k * 13) % g.world.N, x1: ((k * 7) % g.world.N) + 2, y1: ((k * 13) % g.world.N) + 2 });
+        burst = Math.min(burst, performance.now() - t0);
+      }
       expect(burst).toBeLessThan(3);
       g.setSpeed(3);
       frames(30);

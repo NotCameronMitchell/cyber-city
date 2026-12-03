@@ -189,6 +189,11 @@ names, shapes and the save format are contract.
   `Game.buyDistrict(slot, lease?)` pays `districtPrice(owned)` =
   `DISTRICT_PRICE_STEP` × owned (after an ending). `Game.districtView()` is
   the City map's model.
+* `districtLines(def, variant)` (`config.ts`) is the one source of a slot's
+  perk and hazard lines: variant 0 reads the kind's `perks` / `hazards`, a
+  repeat reads its `DistrictVariantDef.perks` / `hazards` when set (the
+  Tarmac repeats drop the apron lease and the families hazard).
+  `districtView()` and the locked inspect note read it.
 
 **Save v4** (`world.ts`, `districts/migrate.ts`, `saveStore.ts`, §3.10).
 
@@ -253,6 +258,16 @@ counting); `render/art/`: `kit.ts`, `styles.ts`, `faction.ts`,
 (skybridge skins and walkers), `crowds.ts`, `boats.ts`, `festival.ts`,
 `weather.ts`, `skytraffic.ts`; `ui/`: `citymap.ts`, `transfer.ts`,
 `tooltip.ts`, `shortcuts.ts` (the ? sheet).
+
+**What sits on top** (`ui/`). The story incoming banner never shows over the
+City map: `StoryUI.mapOpen` (wired to `cityMap.isOpen`) holds a new banner,
+and `StoryUI.parkBanner()` (called when the map opens) parks a showing one
+until the map closes. Plain toasts wait while the milestone banner shows
+(`Toasts.quiet`, wired to `MilestoneBanner.isShowing`); errors and toasts
+with an action still show. Tips read "Click" on a mouse
+(`MOUSE_QUERY` = `(hover: hover) and (pointer: fine)`, `Tips.mouse`) and the
+frame tip names the district it fires in (`Tips.show('frame', name)`);
+`tipText(id, {mouse, frames})` is the pure copy.
 
 **New events** (`events.ts`): `annex` {slot, kind, variant}; `grant`
 {grants, why: 'chapter' | 'ending' | 'epilogue' | 'migrated'}; `terrain`

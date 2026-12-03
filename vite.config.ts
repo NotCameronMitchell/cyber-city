@@ -1,5 +1,8 @@
 import { defineConfig } from 'vite';
 
+/** Test files whose assertions are wall-clock budgets (vitest `timing` project). */
+const TIMING = ['tests/perf.test.ts', 'tests/life-fx.test.ts'];
+
 // base './' keeps asset URLs relative so the build works from any sub-path
 // (GitHub Pages project sites, a local file server, or a single-file artifact).
 export default defineConfig({
@@ -11,6 +14,12 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.ts'],
+    setupFiles: ['tests/setup.ts'],
+    // Two projects: the wall-clock budget files (MEGACITY §11.1 in Node) run after every other file, one at a time,
+    // so the parallel suite's load is not measured as the game's cost; the rest run in parallel as before.
+    projects: [
+      { extends: true, test: { name: 'unit', include: ['tests/**/*.test.ts'], exclude: ['**/node_modules/**', '**/dist/**', ...TIMING] } },
+      { extends: true, test: { name: 'timing', include: TIMING, sequence: { groupOrder: 1 }, poolOptions: { forks: { singleFork: true } } } },
+    ],
   },
 } as any);

@@ -8,6 +8,7 @@ import type { Simulation } from '../src/game/sim';
 import type { BudgetReport } from '../src/game/types';
 import { World } from '../src/game/world';
 import { cachedMegacity, megacitySim } from './megacity-fixture';
+import { yieldToLoop } from './yield';
 
 /** Growth off (a test-only stub), so asleep and awake twins keep the same tiles and only the fields can differ. */
 function freezeGrowth(sim: Simulation): void {
@@ -141,7 +142,7 @@ describe('O8 sleeping districts (§3.3)', () => {
     expect(sim.resting).toBeGreaterThan(0);
   }, 60_000);
 
-  it("growth is never throttled: residents after 2 sim years in 'forced' are within 5% of 'off' (25 districts)", () => {
+  it("growth is never throttled: residents after 2 sim years in 'forced' are within 5% of 'off' (25 districts)", async () => {
     const json = JSON.stringify(cachedMegacity(5, 25).serialize());
     const a = World.deserialize(JSON.parse(json));
     const b = World.deserialize(JSON.parse(json));
@@ -152,13 +153,14 @@ describe('O8 sleeping districts (§3.3)', () => {
     for (let d = 0; d < 720; d++) {
       sa.step();
       sb.step();
+      if (d % 90 === 89) await yieldToLoop(); // a turn every quarter (vitest's RPC timeout, tests/yield.ts)
     }
     const ra = a.stats.population;
     const rb = b.stats.population;
     expect(Math.abs(rb - ra) / ra).toBeLessThanOrEqual(0.05);
   }, 120_000);
 
-  it("a growing city: residents after 2 sim years in 'forced' are within 5% of 'off' (25 districts, every lot from level 0)", () => {
+  it("a growing city: residents after 2 sim years in 'forced' are within 5% of 'off' (25 districts, every lot from level 0)", async () => {
     const base = cachedMegacity(5, 25);
     for (let i = 0; i < base.area; i++) {
       const t = base.tiles[i];
@@ -174,6 +176,7 @@ describe('O8 sleeping districts (§3.3)', () => {
     for (let d = 0; d < 720; d++) {
       sa.step();
       sb.step();
+      if (d % 90 === 89) await yieldToLoop(); // a turn every quarter (vitest's RPC timeout, tests/yield.ts)
     }
     const ra = a.stats.population;
     const rb = b.stats.population;

@@ -44,6 +44,7 @@ import {
   STORY_PACE,
   ZONES,
   SLEEP,
+  districtLines,
   districtPrice,
   milestonesFor,
   isBuildingTool,
@@ -1123,7 +1124,7 @@ export class Game {
 
   /** Run the month's story parts out if they are part-way (Step 9): a player action never lands between them. */
   private settleMonth(): void {
-    if (this.monthJob) this.storyMonth();
+    if (this.monthJob || this.storyDue) this.storyMonth();
   }
 
   /**
@@ -1933,8 +1934,8 @@ export class Game {
         color: vd?.accent ?? def?.color ?? '#7f8aa8',
         state,
         land: this.landShare(s),
-        perks: state === 'notOpen' ? [] : [...(def?.perks ?? [])],
-        hazards: state === 'notOpen' ? [] : [...(def?.hazards ?? [])],
+        perks: state === 'notOpen' ? [] : districtLines(def, v).perks,
+        hazards: state === 'notOpen' ? [] : districtLines(def, v).hazards,
         lobby: state === 'notOpen' ? [] : this.lobbyLines(s),
         reactions: state === 'candidate' ? this.annexReactions(s) : [],
         linksInternal: state === 'candidate' ? this.linksOnBorder(s) : 0,
@@ -2509,8 +2510,9 @@ export class Game {
     const tagline = vd?.tagline ?? def?.tagline;
     const notes: NonNullable<TileInfo['notes']> = [];
     if (tagline) notes.push({ text: tagline });
-    for (const p of def?.perks ?? []) notes.push({ text: `+ ${p}`, tone: 'good' });
-    for (const h of def?.hazards ?? []) notes.push({ text: `! ${h}`, tone: 'warn' });
+    const lines = districtLines(def, v);
+    for (const p of lines.perks) notes.push({ text: `+ ${p}`, tone: 'good' });
+    for (const h of lines.hazards) notes.push({ text: `! ${h}`, tone: 'warn' });
     for (const l of this.lobbyLines(s)) if (l.quote) notes.push({ text: `${FACTION_LABELS[l.faction].short}: "${l.quote}"` });
     const adjacent = adjacentLocked(w).includes(s);
     return { title: name, subtitle: adjacent ? 'Not annexed yet' : 'Not next to the city yet', color, rows: [], ...(notes.length ? { notes } : {}) };

@@ -15,6 +15,7 @@ import type { EndingId, FactionId } from '../src/game/story/types';
 import { DAYS_PER_MONTH, Terrain, type BuildingType, type DistrictKind, type Region, type SlotId, type StoryPace, type WealthTier } from '../src/game/types';
 import { World } from '../src/game/world';
 import { ScriptedMayor } from './helpers';
+import { yieldToLoop } from './yield';
 
 const SERVICES: BuildingType[] = ['precinct', 'clinic', 'datahub', 'maglev', 'plaza', 'spire'];
 
@@ -348,6 +349,28 @@ function snap(g: Game): MegaSnapshot {
  * the ending buys whenever a district is affordable (`buy`). The epilogue grant clock runs as Game.update runs it.
  */
 export function playMega(opts: MegaRunOptions): { game: Game; run: MegaRun } {
+  const it = playMegaSteps(opts);
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * playMega with an event-loop turn every sim year: a run of minutes never holds the vitest worker past its 60 s RPC
+ * timeout (tests/yield.ts). The same run, day for day.
+ */
+export async function playMegaAsync(opts: MegaRunOptions): Promise<{ game: Game; run: MegaRun }> {
+  const it = playMegaSteps(opts);
+  for (;;) {
+    const r = it.next();
+    if (r.done) return r.value;
+    await yieldToLoop();
+  }
+}
+
+/** The MegaMayor run, yielding once every 360 sim days (playMega runs it out; playMegaAsync turns the loop between). */
+function* playMegaSteps(opts: MegaRunOptions): Generator<void, { game: Game; run: MegaRun }, void> {
   const g = new Game();
   g.settings.storyPace = opts.pace;
   g.settings.lowerDetail = false;
@@ -544,6 +567,7 @@ export function playMega(opts: MegaRunOptions): { game: Game; run: MegaRun } {
       if (run.years.length > 1 && h.length === 12 && h.reduce((a, b) => a + b, 0) < 0) run.negativeYears.push(run.years.length);
     }
     if (run.ending && d.activeSec - run.endingSec >= opts.afterEndingSec) break;
+    if (day % 360 === 359) yield;
   }
   run.days = day;
   run.final = snap(g);

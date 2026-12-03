@@ -2073,6 +2073,12 @@ export interface DistrictVariantDef {
   skipGoals?: string[];
   /** A variant lobby line by speaker (§3.7: the two variants that name their district); missing → the kind's `quote`. */
   quote?: Partial<Record<FactionId, string>>;
+  /**
+   * This repeat's perk and hazard lines where the kind's would promise what it does not get (the Tarmac repeats: the
+   * apron lease and the apron families belong to Tarmac Reach itself, §3.7); missing → the kind's. See `districtLines`.
+   */
+  perks?: string[];
+  hazards?: string[];
 }
 
 export interface DistrictDef {
@@ -2419,6 +2425,9 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
         terrain: 'freight',
         accent: '#c8b878',
         goal: { id: 'tarmac.v1', label: '100 Market lots along the taxiways', reward: VARIANT_GOAL },
+        // No apron here: the lease and its families belong to Tarmac Reach (game.ts needsLease, apronFamilies).
+        perks: ['Roads 30% cheaper', 'Second Airport site, 25% off'],
+        hazards: ['Windswept: land value −3%'],
       },
       {
         name: 'Windmark Strip',
@@ -2427,6 +2436,8 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
         terrain: 'headland',
         accent: '#88b0c8',
         goal: { id: 'tarmac.v2', label: 'A Reclaim Works on the old strip', reward: VARIANT_GOAL, needs: 'reclaim' },
+        perks: ['Roads 30% cheaper', 'Second Airport site, 25% off'],
+        hazards: ['Windswept: land value −3%'],
       },
     ],
   },
@@ -2474,6 +2485,16 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
     ],
   },
 };
+
+/**
+ * The perk and hazard lines a district's sheet and its locked-tile preview show for this variant (0 = the kind itself):
+ * a repeat's own lists where it has them (the Tarmac repeats drop the apron lease and the apron families, which only
+ * Tarmac Reach gets), else the kind's.
+ */
+export function districtLines(def: DistrictDef | undefined, variant: number): { perks: string[]; hazards: string[] } {
+  const vd = variant > 0 ? def?.variants[variant - 1] : undefined;
+  return { perks: [...(vd?.perks ?? def?.perks ?? [])], hazards: [...(vd?.hazards ?? def?.hazards ?? [])] };
+}
 
 /**
  * Credits for the next district, after an ending only, by districts owned before buying (§3.8). Fixed numbers,

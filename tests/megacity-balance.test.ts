@@ -7,17 +7,17 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BAILOUT_DISTRICT_SHARE, bailoutScale, DISTRICT_PRICE_STEP, districtPrice, STORY_PACING } from '../src/game/config';
 import { Game } from '../src/game/game';
 import { World } from '../src/game/world';
-import { MegaMayor, minutesOfIncome, playMega, type MegaRun } from './megacity-fixture';
+import { MegaMayor, minutesOfIncome, playMegaAsync, type MegaRun } from './megacity-fixture';
 
 // ── D1, short form ───────────────────────────────────────────────────────────
 
 describe('D1 short form: MegaMayor under the PACING harness, 3×3, Brisk, seed 2091, Charter Night + 10 min', () => {
   let run: MegaRun;
   let alone: MegaRun;
-  beforeAll(() => {
-    run = playMega({ region: 3, seed: 2091, pace: 'brisk', afterEndingSec: 600 }).run;
+  beforeAll(async () => {
+    run = (await playMegaAsync({ region: 3, seed: 2091, pace: 'brisk', afterEndingSec: 600 })).run;
     // D4 on the same seed and pace: annexing off (the grants pile up), the one-district mayor's approval for D1's row.
-    alone = playMega({ region: 3, seed: 2091, pace: 'brisk', annex: false, afterEndingSec: 0 }).run;
+    alone = (await playMegaAsync({ region: 3, seed: 2091, pace: 'brisk', annex: false, afterEndingSec: 0 })).run;
   }, 300_000);
 
   it('districts owned at each chapter start: Ch2 ≥ 2 … Charter Night ≥ 6, then 7 with the ending’s grant', () => {

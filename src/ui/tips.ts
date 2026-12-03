@@ -59,6 +59,20 @@ export const TIPS: Record<TipId, { text: string; icon: IconName }> = {
   ruins: { icon: 'res', text: 'Ruins come back as homes once a road reaches them and the power is on.' },
 };
 
+/** A mouse that hovers (a PC): tips say "Click" where Appendix A says "Tap" (the owner's "also good on PC"). */
+export const MOUSE_QUERY = '(hover: hover) and (pointer: fine)';
+
+/**
+ * A tip's line as the player reads it: Appendix A's text, with "Tap" / "tap" read as "Click" / "click" with a mouse,
+ * and the frame tip naming the district whose frames it is about (a Skeleton Row repeat has its own name).
+ */
+export function tipText(id: TipId, o: { readonly mouse?: boolean; readonly frames?: string | null } = {}): string {
+  let s = TIPS[id].text;
+  if (id === 'frame' && o.frames && o.frames !== 'Skeleton Row') s = s.replace("Skeleton Row's", o.frames.endsWith('s') ? `${o.frames}'` : `${o.frames}'s`);
+  if (o.mouse) s = s.replace(/\bTap\b/g, 'Click').replace(/\btap\b/g, 'click');
+  return s;
+}
+
 /** The advisor's district lines (sim/advisor.ts, Appendix B) raise the matching sim tip (no HintId for them). */
 export function newsTip(text: string): TipId | null {
   if (!text.startsWith('Advisor:')) return null;
@@ -91,6 +105,10 @@ export class Tips {
   private shown = 0;
   /** Quiet seconds left before the next tip may show. */
   private gap = 0;
+  /** The player points with a mouse (MOUSE_QUERY, set by the UI root): tips say "Click" for "Tap". */
+  mouse = false;
+  /** The district whose frames the frame tip is about (the annex that raised it). */
+  private frames: string | null = null;
 
   constructor(
     slot: HTMLElement,
@@ -144,9 +162,14 @@ export class Tips {
     if (id in TIPS) this.enqueue(id);
   }
 
-  /** A game moment raised a Megacity tip (a grant, an annex, a lobby, the Legacy chip): queue it once per device. */
-  show(id: TipId): void {
-    if (id in TIPS) this.enqueue(id);
+  /**
+   * A game moment raised a Megacity tip (a grant, an annex, a lobby, the Legacy chip): queue it once per device. The
+   * frame tip takes the name of the district that has the frames.
+   */
+  show(id: TipId, district?: string): void {
+    if (!(id in TIPS)) return;
+    if (id === 'frame' && district && this.current !== 'frame') this.frames = district;
+    this.enqueue(id);
   }
 
   /** The City map opened: its first-use tip. */
@@ -208,7 +231,7 @@ export class Tips {
       this.shown = 0;
       const t = TIPS[this.current];
       setHtml(this.ico, icon(t.icon));
-      setText(this.text, t.text);
+      setText(this.text, tipText(this.current, { mouse: this.mouse, frames: this.frames }));
     }
     if (this.el.hidden) {
       this.el.hidden = false;

@@ -25,6 +25,9 @@ function richGame(seed = 5150): { g: Game; clock: { t: number } } {
   expect(g.restore(JSON.parse(JSON.stringify(w.serialize())))).toBe(true);
   const clock = { t: 1000 };
   g.now = () => clock.t;
+  // A still milliseconds clock: the frame guard never sees a slow day, so speed 3 runs its 16 days a second however
+  // busy the machine is (the Spaceport row counts 320 days in 20 s; the parallel suite once cut it to 319).
+  g.msClock = () => 0;
   return { g, clock };
 }
 

@@ -82,6 +82,22 @@ function same(b: Game, a: Game): void {
   expect(diff(state(a), state(b))).toEqual([]);
 }
 
+/** The first free, plain, owned w×h block (row-major), the same on twin worlds. */
+function freeLand(w: World, bw: number, bh: number): { x: number; y: number } {
+  const free = (x: number, y: number): boolean => {
+    if (!w.isOwned(x, y)) return false;
+    const t = w.tileAt(x, y);
+    return !!t && t.terrain === 0 && !t.zone && t.buildingId < 0 && !t.road && !t.ground && !t.elev;
+  };
+  for (let y = 0; y + bh <= w.N; y++)
+    for (let x = 0; x + bw <= w.N; x++) {
+      let ok = true;
+      for (let j = 0; j < bh && ok; j++) for (let i = 0; i < bw && ok; i++) ok = free(x + i, y + j);
+      if (ok) return { x, y };
+    }
+  throw new Error('no free land');
+}
+
 /** Drive both games day by day (sim step + story day, cards answered) to the frame a month settles. */
 function toMonthEnd(...gs: Game[]): void {
   for (const g of gs) {
@@ -284,4 +300,45 @@ describe('the month end in parts (Step 9, §11.1)', () => {
       same(b, a);
     }
   }, 120_000);
+
+  it('a player action in the gap frame (the month settled, its parts not started yet) runs them out first: setTax, a road, a zone', () => {
+    // S9fix: the frame that ends a month sets storyDue and stops; monthJob stays null until the next frame. An input
+    // handled between those two frames used to act before the month's story parts (settleMonth checked monthJob only).
+    for (const action of ['tax', 'road', 'zone'] as const) {
+      const { g: a } = gameOn(3, 9);
+      const { g: b } = gameOn(3, 9);
+      toMonthEnd(a, b);
+      for (const g of [a, b]) {
+        g.setSpeed(3);
+        for (let f = 0; f < 400 && !inner(g).storyDue; f++) g.update(1 / 60);
+        expect(inner(g).storyDue).toBe(true);
+        expect(inner(g).monthJob).toBe(null);
+        g.setSpeed(0);
+      }
+      same(b, a);
+      // A: the next (paused) frame runs the month's parts, then the player acts. B: the player acts in the gap.
+      a.update(1 / 60);
+      expect(inner(a).storyDue).toBe(false);
+      const act = (g: Game): boolean => {
+        if (action === 'tax') {
+          g.setTax(11);
+          return true;
+        }
+        g.world.funds = 1e7;
+        const w = g.world;
+        const [dx, dy] = action === 'road' ? [2, 0] : [1, 0];
+        const at = freeLand(w, dx + 1, dy + 1);
+        g.setTool(action === 'road' ? 'road' : 'res');
+        return g.apply(at, { x: at.x + dx, y: at.y + dy }).valid;
+      };
+      const done = act(a);
+      expect(done).toBe(true); // a real change: the road and the zone are valid plans
+      expect(act(b)).toBe(done);
+      expect(inner(b).storyDue).toBe(false);
+      expect(inner(b).monthJob).toBe(null);
+      same(b, a);
+      expect(JSON.stringify(b.story.view())).toBe(JSON.stringify(a.story.view()));
+      expect(JSON.stringify(b.world.stats)).toBe(JSON.stringify(a.world.stats));
+    }
+  }, 180_000);
 });

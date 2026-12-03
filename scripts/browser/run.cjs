@@ -63,12 +63,25 @@ function check(name, ok, seen) {
   const suites = (only || ALL).filter((s) => s !== 'stale' || staleRef || staleDist || (only && only.includes('stale')));
   if (suites.includes('stale') && !staleDist) {
     if (!staleRef) throw new Error('the stale suite needs --stale-ref <git ref> or --stale-dist <dir>');
-    // A worktree of the old build beside this one (sharing node_modules), built with its own vite config.
+    // A worktree of the old build beside this one (sharing node_modules), built with its own vite config. Only its dist
+    // is needed: the worktree is removed again (the symlink first), so no stale entry stays in the repo's worktree list.
     const wt = path.join(OUT, `wt-${staleRef}`);
     if (!fs.existsSync(wt)) sh(`git worktree add --detach ${wt} ${staleRef}`);
-    if (!fs.existsSync(path.join(wt, 'node_modules'))) fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(wt, 'node_modules'));
-    staleDist = path.join(OUT, `dist-${staleRef}`);
-    execSync(`npx vite build --outDir ${staleDist} --emptyOutDir --logLevel warn`, { cwd: wt, stdio: 'inherit' });
+    const nm = path.join(wt, 'node_modules');
+    try {
+      if (!fs.existsSync(nm)) fs.symlinkSync(path.join(ROOT, 'node_modules'), nm);
+      staleDist = path.join(OUT, `dist-${staleRef}`);
+      execSync(`npx vite build --outDir ${staleDist} --emptyOutDir --logLevel warn`, { cwd: wt, stdio: 'inherit' });
+    } finally {
+      try {
+        if (fs.lstatSync(nm).isSymbolicLink()) fs.unlinkSync(nm);
+      } catch {}
+      try {
+        sh(`git worktree remove --force ${wt}`);
+      } catch (e) {
+        console.warn(`could not remove the worktree ${wt}: ${e.message}`);
+      }
+    }
   }
 
   const pw = require('playwright');
