@@ -574,7 +574,12 @@ describe('§13.8 item 10: the same city', () => {
     expect(older.same).toBe('older');
     expect(older.lines.find((l) => l.kind === 'warn')?.text).toBe('This copy is older than the one on this device: FEB 2092 (this device: SEP 2092).');
     expect(older.action?.label).toBe('Replace with older copy');
-    expect(older.action?.confirm).toEqual({ title: 'Replace your city?', body: 'Neon Bay moves to Previous city. Neon Bay takes its place.', label: 'Replace with older copy' });
+    // Both copies carry the same name, so the confirm says which copy goes where.
+    expect(older.action?.confirm).toEqual({
+      title: 'Replace your city?',
+      body: 'Neon Bay (SEP 2092) moves to Previous city. The older copy (FEB 2092) takes its place.',
+      label: 'Replace with older copy',
+    });
     const same = at(600);
     expect(same.same).toBe('same');
     expect(same.lines.map((l) => l.text)).toContain('This is the same as the city on this device.');
@@ -587,6 +592,7 @@ describe('§13.8 item 10: the same city', () => {
     expect(newer.same).toBe('newer');
     expect(newer.lines.map((l) => l.text)).toContain('A newer copy of Neon Bay: MAR 2093 (this device: SEP 2092).');
     expect(newer.action?.label).toBe('Replace city');
+    expect(newer.action?.confirm?.body).toBe('Neon Bay (SEP 2092) moves to Previous city. The newer copy (MAR 2093) takes its place.');
     // A grown copy on the same day is not the same copy: growing adds no day, so the 5×5 file is the newer one and
     // a 3×3 file over its grown city is the older one. Both lines name the regions, since the dates match.
     expect(sameCity({ seed: 7, day: 600, region: 5 }, { seed: 7, day: 600, region: 3 })).toBe('newer');
@@ -599,10 +605,12 @@ describe('§13.8 item 10: the same city', () => {
     expect(grown.same).toBe('newer');
     expect(grown.lines.map((l) => l.text)).toContain('A newer copy of Neon Bay: 01 SEP 2092 · 5×5 (this device: 01 SEP 2092 · 3×3).');
     expect(grown.action?.label).toBe('Replace city');
+    expect(grown.action?.confirm?.body).toBe('Neon Bay (01 SEP 2092 · 3×3) moves to Previous city. The newer copy (01 SEP 2092 · 5×5) takes its place.');
     const ungrown = onRegion(3, 5);
     expect(ungrown.same).toBe('older');
     expect(ungrown.lines.find((l) => l.kind === 'warn')?.text).toBe('This copy is older than the one on this device: 01 SEP 2092 · 3×3 (this device: 01 SEP 2092 · 5×5).');
     expect(ungrown.action?.label).toBe('Replace with older copy');
+    expect(ungrown.action?.confirm?.body).toBe('Neon Bay (01 SEP 2092 · 5×5) moves to Previous city. The older copy (01 SEP 2092 · 3×3) takes its place.');
     expect(onRegion(5, 5).action).toBeNull();
     // Another city: the replace line names both, with the Previous city it replaces.
     expect(sameCity({ seed: 1, day: 5 }, { seed: 2, day: 5 })).toBe('other');

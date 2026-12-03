@@ -184,6 +184,8 @@ export interface ImportPreview {
 export function importPreview(f: FileFacts, c: PreviewContext): ImportPreview {
   const lines: PreviewLine[] = [];
   const same = sameCity(f, c.current);
+  /** The file's and this device's dates (and regions where they differ), for a copy of the same city. */
+  let dates: [string, string] | null = null;
   if (c.current) {
     if (same === 'same') lines.push({ text: 'This is the same as the city on this device.', kind: 'info' });
     else {
@@ -197,6 +199,7 @@ export function importPreview(f: FileFacts, c: PreviewContext): ImportPreview {
       let [a, b] = tickDate(f.day) === tickDate(c.current.day) ? [tickDay(f.day), tickDay(c.current.day)] : [tickDate(f.day), tickDate(c.current.day)];
       const cr = c.current.region;
       if (cr && cr !== f.region) [a, b] = [`${a} · ${f.region}×${f.region}`, `${b} · ${cr}×${cr}`];
+      dates = [a, b];
       if (same === 'newer') lines.push({ text: `A newer copy of ${f.city}: ${a} (this device: ${b}).`, kind: 'good' });
       else if (same === 'older') lines.push({ text: `This copy is older than the one on this device: ${a} (this device: ${b}).`, kind: 'warn' });
     }
@@ -207,7 +210,12 @@ export function importPreview(f: FileFacts, c: PreviewContext): ImportPreview {
   const pace = f.pace && f.pace !== c.devicePace && same !== 'same' ? { file: f.pace, device: c.devicePace } : null;
   const label = same === 'older' ? TRANSFER_COPY.replaceOlder : TRANSFER_COPY.replace;
   const current = c.current?.name || 'Your city';
-  const body = c.current?.keeps ? `${current} moves to Previous city. ${f.city} takes its place.` : `${f.city} takes its place.`;
+  // A copy of the same city carries the same name on both sides, so the confirm says which copy goes where.
+  const body = !c.current?.keeps
+    ? `${f.city} takes its place.`
+    : dates && (same === 'older' || same === 'newer')
+      ? `${current} (${dates[1]}) moves to Previous city. The ${same} copy (${dates[0]}) takes its place.`
+      : `${current} moves to Previous city. ${f.city} takes its place.`;
   const fresh = !c.current && !c.blocked;
   return {
     name: f.city,
