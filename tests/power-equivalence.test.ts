@@ -318,6 +318,7 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
 
   it('Step 9: conductor changes merged into the labels (splits, merges, removed plants, ex-building tiles; in place or renumbered) equal a whole relabel, on 40 random cities', () => {
     let local = 0;
+    let annexed = 0;
     let inPlace = 0;
     let splits = 0;
     for (let k = 0; k < 40; k++) {
@@ -333,6 +334,20 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
       let seed = 900 + k;
       const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
       for (let step = 0; step < 12; step++) {
+        if (step === 6 && region === 3 && !w.isOwned(64, 128 + 5)) {
+          // An annex (the slot south of the start): its new roads and zones, some touching the old land, merge in.
+          const l0 = p.localRelabels;
+          w.annex(7);
+          for (let x = 64; x < 128; x += 1 + Math.floor(rnd() * 3)) w.setRoad(x, 128 + Math.floor(rnd() * 3));
+          for (let y = 128; y < 150; y++) w.setRoad(64 + 20, y);
+          for (let y = 129; y < 140; y++) for (let x = 90; x < 100; x++) if (rnd() < 0.6) w.setZone(x, y, ZoneType.Commercial);
+          g.scan(w);
+          p.compute(w, g);
+          if (p.localRelabels > l0) annexed++;
+          compare(w, g, p, `city ${k} annex`);
+          lists(w, p, `city ${k} annex`);
+          continue;
+        }
         const x = box.x0 + Math.floor(rnd() * (box.x1 - box.x0 - 4));
         const y = box.y0 + Math.floor(rnd() * (box.y1 - box.y0 - 4));
         const kind = Math.floor(rnd() * 4);
@@ -361,5 +376,7 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
     expect(inPlace).toBeGreaterThan(100);
     expect(local - inPlace).toBeGreaterThan(20);
     expect(splits).toBeGreaterThan(10);
+    // An annex merges its new conductors into the labels too.
+    expect(annexed).toBeGreaterThan(10);
   });
 });

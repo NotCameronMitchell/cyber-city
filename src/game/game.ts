@@ -986,7 +986,10 @@ export class Game {
       const n = this.notices.splice(0);
       for (const t of n) this.toast(t.text, t.kind, t.action);
     }
+    // The story's per-frame update shares the frame's sim budget (Step 9): it is counted in simMsThisFrame.
+    const s0 = this.msClock();
     this.story.update(dt, this.speed === 0);
+    const storyMs = this.msClock() - s0;
     if (this.speed > 0) {
       tickMirrorClock(dt);
       this.cityEvents.update(dt);
@@ -999,7 +1002,7 @@ export class Game {
       this.tickAcc += perFrame;
       const sim = this.sim;
       const budget = this.frameBudget(this.guard.cap, perFrame);
-      const t0 = this.msClock();
+      const t0 = this.msClock() - storyMs;
       let days = 0;
       // Last frame settled a month: its story parts run first, alone if they fill the budget.
       if (this.storyDue) {

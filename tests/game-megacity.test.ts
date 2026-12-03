@@ -482,6 +482,30 @@ describe('the frame guard (§3.3, §3.11)', () => {
     expect(frames).toBeGreaterThan(1);
   });
 
+  it('the story\'s per-frame update counts in the frame\'s sim time and budget (Step 9)', () => {
+    const { g } = city(3, 5);
+    let t = 0;
+    g.msClock = () => (t += 0.5);
+    g.guard.cap = 6;
+    g.setSpeed(3);
+    // A story update that takes 7 ms of the frame, over the 6 ms cap: the sim runs its one guaranteed step only.
+    const update = g.story.update.bind(g.story);
+    g.story.update = (dt: number, paused: boolean) => {
+      t += 7;
+      update(dt, paused);
+    };
+    let frames = 0;
+    for (let f = 0; f < 120; f++) {
+      if (g.story.blocking) g.choose(0);
+      g.update(1 / 60);
+      if (!g.simRanThisFrame) continue;
+      frames++;
+      expect(g.simMsThisFrame).toBeGreaterThanOrEqual(7);
+      expect(g.simMsThisFrame).toBeLessThanOrEqual(7 + 4 + 0.5);
+    }
+    expect(frames).toBeGreaterThan(50);
+  });
+
   it('a save or a snapshot mid-day finishes the sliced day first (annex too): a month end paused mid-slice settles before it is written', () => {
     const { g } = city(3, 5);
     let t = 0;

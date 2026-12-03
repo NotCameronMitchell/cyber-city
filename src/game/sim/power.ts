@@ -55,6 +55,14 @@ export function zoneDraw(zone: number, level: number, abandoned: number, tier = 
   return abandoned || level === 0 ? 0 : DRAW_T[zone * 12 + level * 3 + tier];
 }
 
+/** A local relabel's new labels: the label count, labels merged away, labels whose members changed, tiles that joined. */
+interface LocalLabels {
+  next: number;
+  merged: number[];
+  changed: number[];
+  joined: number[];
+}
+
 export class PowerGrid {
   /** The frame (MEGACITY §3.1): side and tile count of the world this grid serves. */
   readonly N: number;
@@ -191,7 +199,7 @@ export class PowerGrid {
     //    merged into them (relabelLocal), anything else floods whole.
     if (g.conductorSeen !== this.labelVersion || g.layout.version !== this.labelOwn || this.labelVersion < 0) {
       yield K.Label;
-      if (!(this.labelsValid && g.layout.version === this.labelOwn && this.relabelLocal(world, g))) yield* this.relabel(g, banded);
+      if (!(this.labelsValid && this.ownedOnlyGrew(g) && this.relabelLocal(world, g))) yield* this.relabel(g, banded);
     }
 
     // 2. Per-component supply and demand (zones in bands, then buildings).
@@ -373,6 +381,7 @@ export class PowerGrid {
     const area = this.area;
     const version = g.conductorSeen;
     const own = g.layout.version;
+    this.noteOwned(g);
     comp.fill(-1);
     const { road, zone, bld } = g;
     const { ck, rowAt } = g.layout.all;
@@ -452,7 +461,6 @@ export class PowerGrid {
    */
   private relabelLocal(world: World, g: SimGrid): boolean {
     const { comp, members, start, N, powered } = this;
-    const area = this.area;
     const { road, zone, bld } = g;
     const L = g.layout;
     const { ck, rowAt } = L.all;
@@ -491,139 +499,19 @@ export class PowerGrid {
           this.flip(i);
         }
       }
-      // 3. The searches.
-      let stamp = (this.lstamp = (this.lstamp + 1) >>> 0);
-      if (stamp === 0) {
-        this.lmark.fill(0);
-        stamp = this.lstamp = 1;
-      }
-      const mark = this.lmark;
-      const grp = this.lgrp;
-      const q = this.queue;
-      const parent: number[] = [];
-      const open: number[] = [];
-      const done: number[] = [];
-      const touched: number[] = [];
-      let tail = 0;
-      let active = 0;
-      const find = (a: number): number => {
-        while (parent[a] !== a) a = parent[a] = parent[parent[a]];
-        return a;
-      };
-      const seed = (i: number) => {
-        if (mark[i] === stamp) return;
-        const gid = parent.length;
-        parent.push(gid);
-        open.push(1);
-        done.push(0);
-        active++;
-        mark[i] = stamp;
-        grp[i] = gid;
-        q[tail++] = i;
-        if (comp[i] >= 0) touched.push(gid, comp[i]);
-      };
-      for (const r of removed) {
-        const x = r % N;
-        if (x > 0 && comp[r - 1] >= 0) seed(r - 1);
-        if (x < N - 1 && comp[r + 1] >= 0) seed(r + 1);
-        if (r >= N && comp[r - N] >= 0) seed(r - N);
-        if (r < area - N && comp[r + N] >= 0) seed(r + N);
-      }
-      for (const a of added) seed(a);
-      let addedLeft = added.length;
-      let head = 0;
-      while (head < tail && (active > 1 || addedLeft > 0)) {
-        const i = q[head++];
-        let ga = find(grp[i]);
-        open[ga]--;
-        if (comp[i] < 0) addedLeft--;
-        const x = i % N;
-        for (let s = 0; s < 4; s++) {
-          let j: number;
-          if (s === 0) {
-            if (x === 0) continue;
-            j = i - 1;
-          } else if (s === 1) {
-            if (x === N - 1) continue;
-            j = i + 1;
-          } else if (s === 2) {
-            if (i < N) continue;
-            j = i - N;
-          } else {
-            if (i >= area - N) continue;
-            j = i + N;
-          }
-          if (!(road[j] !== 0 || zone[j] !== 0 || bld[j] >= 0)) continue;
-          if (mark[j] === stamp) {
-            const gb = find(grp[j]);
-            if (gb !== ga) {
-              parent[gb] = ga;
-              open[ga] += open[gb];
-              active--;
-            }
-          } else {
-            mark[j] = stamp;
-            grp[j] = ga;
-            q[tail++] = j;
-            open[ga]++;
-            if (comp[j] >= 0 && comp[j] !== comp[i]) touched.push(ga, comp[j]);
-          }
-        }
-        if (open[ga] === 0) {
-          done[ga] = 1;
-          active--;
-        }
-        if (tail > PowerGrid.LOCAL_SEARCH) return false;
-      }
-      // 4. Labels: a finished search is a new component; the open one keeps its largest old label.
+      // 3–4. New labels: pure additions (new roads and zones, an annex) merge through the old labels, which are whole;
+      //      anything else searches from the change.
       const oldCount = this.compCount;
-      let next = oldCount;
-      const fresh: number[] = new Array(parent.length).fill(-1);
-      let rest = -1;
-      for (let gid = 0; gid < parent.length; gid++) {
-        const r = find(gid);
-        if (r !== gid) continue;
-        if (done[r]) fresh[r] = next++;
-        else rest = r;
-      }
-      let keep = -1;
-      const merged: number[] = [];
-      if (rest >= 0) {
-        for (let k = 0; k < touched.length; k += 2) {
-          if (find(touched[k]) !== rest) continue;
-          const l = touched[k + 1];
-          if (l === keep || merged.includes(l)) continue;
-          if (keep < 0 || start[l + 1] - start[l] > start[keep + 1] - start[keep]) {
-            if (keep >= 0) merged.push(keep);
-            keep = l;
-          } else merged.push(l);
-        }
-        if (keep < 0) return false;
-      }
-      const joined: number[] = [];
-      for (let k = 0; k < tail; k++) {
-        const t = q[k];
-        const r = find(grp[t]);
-        if (r !== rest) comp[t] = fresh[r];
-        else if (comp[t] < 0) {
-          comp[t] = keep;
-          joined.push(t);
-          this.pendPush(t);
-        }
-      }
-      for (const l of merged)
-        for (let k = start[l]; k < start[l + 1]; k++) {
-          const t = members[k];
-          if (comp[t] !== l) continue;
-          comp[t] = keep;
-          this.pendPush(t);
-        }
+      const res = removed.length === 0 ? this.mergeAdded(g, added) : this.searchLocal(g, removed, added, lost);
+      if (!res) return false;
+      const { next, merged, changed, joined } = res;
       // 5a. No new or merged component and the labels still in order of their lowest tile: only the lists of the
       //     labels that lost or gained tiles change (most single edits; the renumber below reads every owned tile).
-      if (next === oldCount && merged.length === 0 && this.relistInPlace(keep >= 0 && !lost.includes(keep) ? [...lost, keep] : lost, joined)) {
+      if (next === oldCount && merged.length === 0 && this.relistInPlace(changed, joined)) {
         rows.fill(0);
         this.labelVersion = g.conductorSeen;
         this.labelOwn = L.version;
+        this.noteOwned(g);
         this.localRelabels++;
         this.inPlaceRelabels++;
         return true;
@@ -668,7 +556,279 @@ export class PowerGrid {
     rows.fill(0);
     this.labelVersion = g.conductorSeen;
     this.labelOwn = L.version;
+    this.noteOwned(g);
     this.localRelabels++;
+    return true;
+  }
+
+  /** Labels after a change with removals: interleaved searches from both sides of each removed tile and the added ones. */
+  private searchLocal(g: SimGrid, removed: number[], added: number[], lost: number[]): LocalLabels | null {
+    const { comp, members, start, N } = this;
+    const { road, zone, bld } = g;
+    const area = this.area;
+    const oldCount = this.compCount;
+    // 3. The searches.
+    let stamp = (this.lstamp = (this.lstamp + 1) >>> 0);
+    if (stamp === 0) {
+      this.lmark.fill(0);
+      stamp = this.lstamp = 1;
+    }
+    const mark = this.lmark;
+    const grp = this.lgrp;
+    const q = this.queue;
+    const parent: number[] = [];
+    const open: number[] = [];
+    const done: number[] = [];
+    const touched: number[] = [];
+    let tail = 0;
+    let active = 0;
+    const find = (a: number): number => {
+      while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+      return a;
+    };
+    const seed = (i: number) => {
+      if (mark[i] === stamp) return;
+      const gid = parent.length;
+      parent.push(gid);
+      open.push(1);
+      done.push(0);
+      active++;
+      mark[i] = stamp;
+      grp[i] = gid;
+      q[tail++] = i;
+      if (comp[i] >= 0) touched.push(gid, comp[i]);
+    };
+    for (const r of removed) {
+      const x = r % N;
+      if (x > 0 && comp[r - 1] >= 0) seed(r - 1);
+      if (x < N - 1 && comp[r + 1] >= 0) seed(r + 1);
+      if (r >= N && comp[r - N] >= 0) seed(r - N);
+      if (r < area - N && comp[r + N] >= 0) seed(r + N);
+    }
+    for (const a of added) seed(a);
+    let addedLeft = added.length;
+    let head = 0;
+    while (head < tail && (active > 1 || addedLeft > 0)) {
+      const i = q[head++];
+      let ga = find(grp[i]);
+      open[ga]--;
+      if (comp[i] < 0) addedLeft--;
+      const x = i % N;
+      for (let s = 0; s < 4; s++) {
+        let j: number;
+        if (s === 0) {
+          if (x === 0) continue;
+          j = i - 1;
+        } else if (s === 1) {
+          if (x === N - 1) continue;
+          j = i + 1;
+        } else if (s === 2) {
+          if (i < N) continue;
+          j = i - N;
+        } else {
+          if (i >= area - N) continue;
+          j = i + N;
+        }
+        if (!(road[j] !== 0 || zone[j] !== 0 || bld[j] >= 0)) continue;
+        if (mark[j] === stamp) {
+          const gb = find(grp[j]);
+          if (gb !== ga) {
+            parent[gb] = ga;
+            open[ga] += open[gb];
+            active--;
+          }
+        } else {
+          mark[j] = stamp;
+          grp[j] = ga;
+          q[tail++] = j;
+          open[ga]++;
+          if (comp[j] >= 0 && comp[j] !== comp[i]) touched.push(ga, comp[j]);
+        }
+      }
+      if (open[ga] === 0) {
+        done[ga] = 1;
+        active--;
+      }
+      if (tail > PowerGrid.LOCAL_SEARCH) return null;
+    }
+    // 4. Labels: a finished search is a new component; the open one keeps its largest old label.
+    let next = oldCount;
+    const fresh: number[] = new Array(parent.length).fill(-1);
+    let rest = -1;
+    for (let gid = 0; gid < parent.length; gid++) {
+      const r = find(gid);
+      if (r !== gid) continue;
+      if (done[r]) fresh[r] = next++;
+      else rest = r;
+    }
+    let keep = -1;
+    const merged: number[] = [];
+    if (rest >= 0) {
+      for (let k = 0; k < touched.length; k += 2) {
+        if (find(touched[k]) !== rest) continue;
+        const l = touched[k + 1];
+        if (l === keep || merged.includes(l)) continue;
+        if (keep < 0 || start[l + 1] - start[l] > start[keep + 1] - start[keep]) {
+          if (keep >= 0) merged.push(keep);
+          keep = l;
+        } else merged.push(l);
+      }
+      if (keep < 0) return null;
+    }
+    const joined: number[] = [];
+    for (let k = 0; k < tail; k++) {
+      const t = q[k];
+      const r = find(grp[t]);
+      if (r !== rest) comp[t] = fresh[r];
+      else if (comp[t] < 0) {
+        comp[t] = keep;
+        joined.push(t);
+        this.pendPush(t);
+      }
+    }
+    for (const l of merged)
+      for (let k = start[l]; k < start[l + 1]; k++) {
+        const t = members[k];
+        if (comp[t] !== l) continue;
+        comp[t] = keep;
+        this.pendPush(t);
+      }
+    return { next, merged, changed: keep >= 0 && !lost.includes(keep) ? [...lost, keep] : lost, joined };
+  }
+
+  /**
+   * Labels after pure additions: the old labels are whole components, so flood the added tiles only; a flood that
+   * touches old labels joins the largest of them (the others merge into it), one that touches none is a new label.
+   */
+  private mergeAdded(g: SimGrid, added: number[]): LocalLabels {
+    const { comp, members, start, N } = this;
+    const { road, zone, bld } = g;
+    const area = this.area;
+    const oldCount = this.compCount;
+    let stamp = (this.lstamp = (this.lstamp + 1) >>> 0);
+    if (stamp === 0) {
+      this.lmark.fill(0);
+      stamp = this.lstamp = 1;
+    }
+    const mark = this.lmark;
+    const q = this.queue;
+    // Union-find over floods (0..) and old labels (as nodes oldCount + label... kept apart in `labelNode`).
+    const parent: number[] = [];
+    const labelNode = new Map<number, number>();
+    const nodeLabel: number[] = [];
+    const find = (a: number): number => {
+      while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+      return a;
+    };
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    const flood: number[] = [];
+    let tail = 0;
+    for (const a of added) {
+      if (mark[a] === stamp) continue;
+      const f = parent.length;
+      parent.push(f);
+      nodeLabel.push(-1);
+      mark[a] = stamp;
+      let head = tail;
+      q[tail++] = a;
+      flood.push(tail - 1);
+      while (head < tail) {
+        const i = q[head++];
+        const x = i % N;
+        for (let s = 0; s < 4; s++) {
+          let j: number;
+          if (s === 0) {
+            if (x === 0) continue;
+            j = i - 1;
+          } else if (s === 1) {
+            if (x === N - 1) continue;
+            j = i + 1;
+          } else if (s === 2) {
+            if (i < N) continue;
+            j = i - N;
+          } else {
+            if (i >= area - N) continue;
+            j = i + N;
+          }
+          const l = comp[j];
+          if (l >= 0) {
+            let node = labelNode.get(l);
+            if (node === undefined) {
+              node = parent.length;
+              parent.push(node);
+              nodeLabel.push(l);
+              labelNode.set(l, node);
+            }
+            union(f, node);
+          } else if (mark[j] !== stamp && (road[j] !== 0 || zone[j] !== 0 || bld[j] >= 0)) {
+            mark[j] = stamp;
+            q[tail++] = j;
+          }
+        }
+      }
+    }
+    // Each root: the largest old label it reaches keeps its number; the others merge into it; none: a new label.
+    const keepOf = new Map<number, number>();
+    for (let node = 0; node < parent.length; node++) {
+      const l = nodeLabel[node];
+      if (l < 0) continue;
+      const r = find(node);
+      const k = keepOf.get(r);
+      if (k === undefined || start[l + 1] - start[l] > start[k + 1] - start[k] || (start[l + 1] - start[l] === start[k + 1] - start[k] && l < k)) keepOf.set(r, l);
+    }
+    let next = oldCount;
+    const freshOf = new Map<number, number>();
+    const joined: number[] = [];
+    const changed: number[] = [];
+    for (let k = 0; k < flood.length; k++) {
+      const r = find(k);
+      let label = keepOf.get(r);
+      if (label === undefined) {
+        label = freshOf.get(r);
+        if (label === undefined) freshOf.set(r, (label = next++));
+      } else if (!changed.includes(label)) changed.push(label);
+      const e = k + 1 < flood.length ? flood[k + 1] : tail;
+      for (let h = flood[k]; h < e; h++) {
+        const t = q[h];
+        comp[t] = label;
+        joined.push(t);
+        this.pendPush(t);
+      }
+    }
+    const merged: number[] = [];
+    for (let node = 0; node < parent.length; node++) {
+      const l = nodeLabel[node];
+      if (l < 0) continue;
+      const keep = keepOf.get(find(node))!;
+      if (l === keep) continue;
+      merged.push(l);
+      for (let k = start[l]; k < start[l + 1]; k++) {
+        const t = members[k];
+        comp[t] = keep;
+        this.pendPush(t);
+      }
+    }
+    return { next, merged, changed, joined };
+  }
+
+  /** The owned slots the labels cover (an annex only adds slots: its new conductors merge into the labels). */
+  private labelSlots: Uint8Array | null = null;
+  private noteOwned(g: SimGrid): void {
+    const own = g.layout.own;
+    if (!this.labelSlots || this.labelSlots.length !== own.length) this.labelSlots = new Uint8Array(own.length);
+    this.labelSlots.set(own);
+  }
+  /** The owned land is the labels' own, or theirs plus annexed slots. */
+  private ownedOnlyGrew(g: SimGrid): boolean {
+    if (g.layout.version === this.labelOwn) return true;
+    const was = this.labelSlots;
+    const own = g.layout.own;
+    if (!was || was.length !== own.length) return false;
+    for (let s = 0; s < own.length; s++) if (was[s] && !own[s]) return false;
     return true;
   }
 
