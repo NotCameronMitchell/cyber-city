@@ -1,7 +1,7 @@
 import { ANNEX_SALT, BUILDINGS, DEFAULT_TAX, DISTRICTS, POP_SCALE, ROAD_ACCESS_RANGE, SAVE_VERSION, SAVE_VERSIONS_SUPPORTED, SPACEPORT, START_FUNDS } from './config';
 import { placeAnnexContent } from './districts/annex';
 import { presetOf, seedLayout } from './districts/layout';
-import { BLOCK_TILES, decodeBlock, encodeBlock, upgradeSave, validateSaveShape } from './districts/migrate';
+import { BLOCK_TILES, decodeBlock, upgradeSave, validateSaveShape } from './districts/migrate';
 import { rebuildSegments, ringKey, slotX, slotY, validSlot, type TileRect } from './districts/slots';
 import { generateRegionTerrain } from './districts/terrain';
 import { Emitter, type GameEventMap } from './events';
@@ -193,6 +193,25 @@ function tileBits(t: Tile): number {
     ((land ? t.elev & 3 : 0) << 20) |
     ((land ? t.ground & 3 : 0) << 22)
   );
+}
+
+/**
+ * The serializer's per-slot block cache (MEGACITY §11.1 autosave frame, Step 9). A block is base64 of 3 bytes per
+ * tile, so tile k is exactly characters 4k..4k+3: each owned slot keeps its last tile numbers and the block's ASCII
+ * codes, rewrites the four characters of each tile whose number changed, and decodes the codes to a string only when
+ * one did. The output equals `encodeBlock` (standard alphabet, no padding: 12,288 bytes) character for character
+ * (tests/save-cache.test.ts). Module scope, keyed by World, so the World's shape is unchanged.
+ */
+const blockCache = new WeakMap<World, Map<SlotId, { vals: Int32Array; ascii: Uint8Array; block: string }>>();
+const B64 = Uint8Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', (c) => c.charCodeAt(0));
+let asciiDecoder: TextDecoder | null = null;
+
+/** ASCII codes to a string (TextDecoder where it exists, else fromCharCode in chunks). */
+function asciiString(a: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') return (asciiDecoder ??= new TextDecoder('latin1')).decode(a);
+  let s = '';
+  for (let i = 0; i < a.length; i += 0x2000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x2000) as unknown as number[]);
+  return s;
 }
 
 /** Write tile bits 0-23 into a tile (sanitised: §2.3 road kinds, tiers only on developed lots, elev / ground 0 on water). */
@@ -936,15 +955,37 @@ export class World {
    */
   serialize(): SaveData {
     const N = this.N;
-    const vals = new Int32Array(BLOCK_TILES);
+    let cache = blockCache.get(this);
+    if (!cache) blockCache.set(this, (cache = new Map()));
+    const tiles = this.tiles;
     const tileBlocks = this.districts.owned.map((s) => {
       const ox = slotX(this.region, s) * SLOT;
       const oy = slotY(this.region, s) * SLOT;
+      let hit = cache.get(s);
+      const fresh = !hit;
+      if (!hit) cache.set(s, (hit = { vals: new Int32Array(BLOCK_TILES), ascii: new Uint8Array(BLOCK_TILES * 4), block: '' }));
+      const { vals, ascii } = hit;
+      let same = !fresh;
       for (let y = 0; y < SLOT; y++) {
         const row = (oy + y) * N + ox;
-        for (let x = 0; x < SLOT; x++) vals[y * SLOT + x] = tileBits(this.tiles[row + x]);
+        const o = y * SLOT;
+        for (let x = 0; x < SLOT; x++) {
+          const v = tileBits(tiles[row + x]);
+          const k = o + x;
+          if (vals[k] === v && !fresh) continue;
+          vals[k] = v;
+          same = false;
+          // Bytes v & 255, v >>> 8 & 255, v >>> 16 & 255 as one 24-bit base64 group.
+          const g = ((v & 255) << 16) | (v & 0xff00) | ((v >>> 16) & 255);
+          const c = k << 2;
+          ascii[c] = B64[g >>> 18];
+          ascii[c + 1] = B64[(g >>> 12) & 63];
+          ascii[c + 2] = B64[(g >>> 6) & 63];
+          ascii[c + 3] = B64[g & 63];
+        }
       }
-      return encodeBlock(vals);
+      if (!same) hit.block = asciiString(ascii);
+      return hit.block;
     });
     const d = this.districts;
     return {
