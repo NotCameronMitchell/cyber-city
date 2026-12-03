@@ -131,6 +131,8 @@ export class PowerGrid {
   private labelsValid = false;
   /** Relabels done by merging a small conductor change into the labels (tests). */
   localRelabels = 0;
+  /** Of those, the ones that kept every label number (only the changed labels' member lists rebuilt; tests). */
+  inPlaceRelabels = 0;
   /** Visit stamps and group ids of the local search. */
   private readonly lmark: Uint32Array;
   private readonly lgrp: Int32Array;
@@ -477,8 +479,10 @@ export class PowerGrid {
       if (bld[i] < 0 && (road[i] !== 0 || zone[i] !== 0)) this.pendPush(i);
     }
     if (removed.length > 0 || added.length > 0) {
-      // 2. Removed conductors go dark.
+      // 2. Removed conductors go dark (their labels noted: they lose members).
+      const lost: number[] = [];
       for (const i of removed) {
+        if (!lost.includes(comp[i])) lost.push(comp[i]);
         comp[i] = -1;
         powered[i] = 0;
         const t = tiles[i];
@@ -596,12 +600,14 @@ export class PowerGrid {
         }
         if (keep < 0) return false;
       }
+      const joined: number[] = [];
       for (let k = 0; k < tail; k++) {
         const t = q[k];
         const r = find(grp[t]);
         if (r !== rest) comp[t] = fresh[r];
         else if (comp[t] < 0) {
           comp[t] = keep;
+          joined.push(t);
           this.pendPush(t);
         }
       }
@@ -612,6 +618,16 @@ export class PowerGrid {
           comp[t] = keep;
           this.pendPush(t);
         }
+      // 5a. No new or merged component and the labels still in order of their lowest tile: only the lists of the
+      //     labels that lost or gained tiles change (most single edits; the renumber below reads every owned tile).
+      if (next === oldCount && merged.length === 0 && this.relistInPlace(keep >= 0 && !lost.includes(keep) ? [...lost, keep] : lost, joined)) {
+        rows.fill(0);
+        this.labelVersion = g.conductorSeen;
+        this.labelOwn = L.version;
+        this.localRelabels++;
+        this.inPlaceRelabels++;
+        return true;
+      }
       // 5. Renumber by lowest tile (as the whole flood labels them) and rebuild the member lists; a component's last
       //    state follows its tiles (a new one has none, so the rewrite writes it whole).
       const remap = new Int32Array(next).fill(-1);
@@ -653,6 +669,69 @@ export class PowerGrid {
     this.labelVersion = g.conductorSeen;
     this.labelOwn = L.version;
     this.localRelabels++;
+    return true;
+  }
+
+  /**
+   * Rebuild the member lists of labels `changed` (comp already final; `joined` holds the tiles that joined a label)
+   * without renumbering, if every one keeps a member and the labels stay in order of their lowest tile (the order the
+   * whole flood gives them). Each list keeps its lowest tile first. False (nothing written) otherwise.
+   */
+  private relistInPlace(changed: number[], joined: number[]): boolean {
+    const { comp, members, start } = this;
+    const count = this.compCount;
+    changed.sort((a, b) => a - b);
+    const tmp = this.lgrp;
+    const newStart = this.devCount;
+    const mins: number[] = [];
+    const first = changed[0];
+    let pos = start[first];
+    let ci = 0;
+    for (let c = first; c < count; c++) {
+      newStart[c] = pos;
+      if (ci < changed.length && changed[ci] === c) {
+        ci++;
+        const p0 = pos;
+        let lo = -1;
+        for (let k = start[c], e = start[c + 1]; k < e; k++) {
+          const t = members[k];
+          if (comp[t] !== c) continue;
+          if (lo < 0 || t < tmp[lo]) lo = pos;
+          tmp[pos++] = t;
+        }
+        for (const t of joined) {
+          if (comp[t] !== c) continue;
+          if (lo < 0 || t < tmp[lo]) lo = pos;
+          tmp[pos++] = t;
+        }
+        if (pos === p0) return false;
+        const m = tmp[lo];
+        tmp[lo] = tmp[p0];
+        tmp[p0] = m;
+        mins.push(m);
+      } else {
+        // An untouched run of labels up to the next changed one moves as a block.
+        const stop = ci < changed.length ? changed[ci] : count;
+        const n = start[stop] - start[c];
+        tmp.set(members.subarray(start[c], start[stop]), pos);
+        for (let d = c + 1; d < stop; d++) newStart[d] = pos + start[d] - start[c];
+        pos += n;
+        c = stop - 1;
+      }
+    }
+    // Order: each changed label's lowest tile between its neighbours' (members[start[c]] is a label's lowest tile).
+    const lowest = (c: number): number => {
+      const k = changed.indexOf(c);
+      return k >= 0 ? mins[k] : members[start[c]];
+    };
+    for (const c of changed) {
+      const m = lowest(c);
+      if (c > 0 && lowest(c - 1) >= m) return false;
+      if (c + 1 < count && lowest(c + 1) <= m) return false;
+    }
+    members.set(tmp.subarray(start[first], pos), start[first]);
+    for (let c = first; c < count; c++) start[c] = newStart[c];
+    start[count] = pos;
     return true;
   }
 

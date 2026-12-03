@@ -68,12 +68,14 @@ describe('performance', () => {
   // small actions' rects, best of 3 rounds. Locally the megacity rows get 1.5× (the suite runs files in parallel), CI 3×.
   const mega = (globalThis as any).process?.env?.CI ? 3 : 1.5;
   // `around` is §11.1's budget after a player action; `aroundNow` the bound this build meets after a REAL action (a
-  // bulldoze, a sim day between actions): the 9- and 25-district rows still miss §11.1 (the road caches, coverage,
-  // traffic and the power relabel run in full; MEGACITY §11.6), so the test holds the measured cost and logs both.
+  // bulldoze, a sim day between actions). Step 9 updates the road caches, power labels and (with no day between
+  // actions) traffic around the change: 9 districts meet §11.1 (≈ 3.6 ms, es2020 bundle); 25 districts measure
+  // ≈ 7.7–9.5 ms (traffic after a day’s growth, the census and the budget projection still run whole; MEGACITY §11.6),
+  // so that row holds the measured cost and logs the budget.
   const ROWS: [string, 3 | 5, number, { step: number; all: number; around: number; aroundNow: number }][] = [
     ['1 district (3×3)', 3, 1, { step: 1.0, all: 2, around: 1.5, aroundNow: 1.5 }],
-    ['9 districts (3×3)', 3, 9, { step: 4.5, all: 12, around: 5, aroundNow: 7 }],
-    ['25 districts (5×5)', 5, 25, { step: 12, all: 30, around: 8, aroundNow: 20 }],
+    ['9 districts (3×3)', 3, 9, { step: 4.5, all: 12, around: 5, aroundNow: 5 }],
+    ['25 districts (5×5)', 5, 25, { step: 12, all: 30, around: 8, aroundNow: 11 }],
   ];
   it.each(ROWS)('§11.1 %s: step(), recomputeAll() and recomputeAround() after a real action within budget', (_name, region, n, budget) => {
     const w = megacityWorld(region, n);

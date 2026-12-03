@@ -36,7 +36,7 @@
 
 import { blankStats, buildingStats } from '../buildingStats';
 import { arenaNightNoise } from '../cityEvents';
-import { AIRPORT, BUILDINGS, NOISE, ROAD_FLOW, SEAPORT, SKYWAY, SLICE, WEALTH } from '../config';
+import { AIRPORT, BUILDINGS, NOISE, ROAD_ACCESS_RANGE, ROAD_FLOW, SEAPORT, SKYWAY, SLICE, WEALTH } from '../config';
 import { ZoneType, type Building, type ServiceEffect } from '../types';
 import type { World } from '../world';
 import { KIND_CAPACITY, KIND_POLLUTION, type SimGrid } from './grid';
@@ -186,6 +186,21 @@ export class FieldSystem {
   layout: OwnedLayout | null = null;
   active: ChunkList | null = null;
 
+  /**
+   * Traffic around a change (Step 9, MEGACITY §11.1 after a player action): the trips each road tile got in the last
+   * traffic pass (before utilisation), and what that pass was computed on. A pass whose trips and road caches differ
+   * from the last only in a small box recomputes the outputs around it (equal to a whole pass,
+   * tests/traffic-local.test.ts); `trafficOk` is false while a whole pass is under way (its outputs half written).
+   */
+  private readonly tripsLast: Float32Array;
+  private trafficOk = false;
+  private trafficGrid: SimGrid | null = null;
+  private trafficLayout = -1;
+  private trafficBuilds = -1;
+  private trafficSky = -1;
+  /** Traffic passes done around a change (tests). */
+  trafficAroundCount = 0;
+
   /** Scratch pool: traffic raw / smoothing, pollution sources / work / blur tmp, and back buffers. */
   private readonly tmpA: Float32Array;
   private readonly tmpB: Float32Array;
@@ -211,6 +226,7 @@ export class FieldSystem {
     this.skyPool = new Float64Array(area >> 1);
     this.tmpA = new Float32Array(area);
     this.tmpB = new Float32Array(area);
+    this.tripsLast = new Float32Array(area);
     this.p0 = new Float32Array(area);
     this.p1 = new Float32Array(area);
     this.p2 = new Float32Array(area);
@@ -605,6 +621,17 @@ export class FieldSystem {
       }
     }
 
+    // Around a change (one pass, not banded): only where the trips or the road caches moved.
+    if (!banded && this.trafficAround(world, g, raw, tmp, all, box)) return;
+    // A whole pass: its trips and road caches are what the next pass around a change compares with.
+    this.trafficOk = false;
+    this.copyRows(raw, this.tripsLast, all, box);
+    g.takeRoadChanges();
+    this.trafficGrid = g;
+    this.trafficLayout = L.version;
+    this.trafficBuilds = g.roadBuilds;
+    this.trafficSky = world.skyVersion;
+
     // 5. Utilisation against each kind's capacity (in street units; ×1 on a street).
     for (let y = box.y0; y <= box.y1; y += step) {
       yield K.TrafficRows;
@@ -668,21 +695,101 @@ export class FieldSystem {
     yield K.Copy;
     this.copyRows(out, f.traffic, all, box);
     this.copyRows(skyBack, f.skyTraffic, all, box);
+    this.trafficOk = true;
+  }
+
+  /**
+   * Steps 5–8 of a traffic pass around a change: `raw` holds this pass's trips (step 4). Where they and the road caches
+   * equal the last pass's, every output does too, except within TRAFFIC_SMOOTH_PASSES (the smoothing) + the access
+   * range (a tile reads its nearest road) of a change: recompute that window from the trips, on the same Float32
+   * buffers and in the same order as a whole pass, and leave the rest. False (nothing written) when the last pass is
+   * not comparable (half written, another grid or layout, a whole road or sky rebuild since) or the window is large.
+   */
+  private trafficAround(world: World, g: SimGrid, raw: Float32Array, tmp: Float32Array, all: ChunkList, box: Win): boolean {
+    if (!this.trafficOk || this.trafficGrid !== g || this.trafficLayout !== this.lay(g).version || this.trafficBuilds !== g.roadBuilds || this.trafficSky !== world.skyVersion)
+      return false;
+    const N = this.N;
+    const last = this.tripsLast;
+    // 1. Where this pass's trips differ from the last pass's, and the road caches' change box.
+    const ch = g.takeRoadChanges();
+    let x0 = ch.x1 >= ch.x0 ? ch.x0 : N;
+    let y0 = ch.x1 >= ch.x0 ? ch.y0 : N;
+    let x1 = ch.x1 >= ch.x0 ? ch.x1 : -1;
+    let y1 = ch.x1 >= ch.x0 ? ch.y1 : -1;
+    const { ck, rowAt } = all;
+    const f = world.fields;
+    const P = T.TRAFFIC_SMOOTH_PASSES;
+    const m = P + ROAD_ACCESS_RANGE;
+    const grow = (k: number): Win => ({ x0: Math.max(box.x0, x0 - k), y0: Math.max(box.y0, y0 - k), x1: Math.min(box.x1, x1 + k), y1: Math.min(box.y1, y1 + k) });
+    // A window over a quarter of the owned box (a sim day's growth, a mod, a long road): the whole pass is as quick.
+    // The caller's whole pass copies the trips again (those taken here) and clears the road box anyway.
+    const quarter = (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1);
+    const large = (): boolean => {
+      const w = grow(m);
+      return (w.x1 - w.x0 + 1) * (w.y1 - w.y0 + 1) * 4 > quarter;
+    };
+    for (let y = box.y0; y <= box.y1; y++) {
+      for (let c = rowAt[y]; c < rowAt[y + 1]; c += 3)
+        for (let i = ck[c], e = ck[c + 1]; i < e; i++) {
+          if (raw[i] === last[i]) continue;
+          last[i] = raw[i];
+          const x = i - y * N;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      if (x1 >= x0 && large()) return false;
+    }
+    if (x1 >= x0) {
+      const win = grow(m);
+      // 2. Utilisation on the window ⊕ P, then the smoothing passes, each on a window one ring smaller.
+      this.eachChunk(all, grow(m + P), (a, b) => this.utilRange(g, raw, a, b));
+      let from = raw;
+      let to = tmp;
+      for (let pass = 0; pass < P; pass++) {
+        this.eachChunk(all, grow(m + P - 1 - pass), (a, b) => this.smoothRange(g, from, to, a, b));
+        const t = from;
+        from = to;
+        to = t;
+      }
+      const u = from;
+      // 3. Congestion of the window's roads straight into the field, then every tile's nearest-road reading.
+      this.eachChunk(all, win, (a, b) => this.congestionRange(g, u, f.traffic, a, b));
+      this.eachChunk(all, win, (a, b) => this.spillRange(g, f.traffic, a, b));
+    }
+    // 4. Sky traffic from this pass's sky pools (every skyway tile).
+    if (g.skyCount > 0) {
+      const { skyList, skyComp, skyTiles } = g;
+      const skyPool = this.skyPool;
+      const back = f.skyTraffic;
+      for (let k = 0; k < g.skyCount; k++) {
+        const i = skyList[k];
+        const c = skyComp[i];
+        back[i] = g.skyLive(c) ? 1 - Math.exp(-(skyPool[c] / skyTiles[c]) / SKY.capacity) : 0;
+      }
+    }
+    this.trafficAroundCount++;
+    return true;
   }
 
   private trafficUtil(g: SimGrid, raw: Float32Array, list: ChunkList, w: Win): void {
-    const { road, kind } = g;
     const { ck, rowAt } = list;
-    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3)
-      for (let i = ck[c], b = ck[c + 1]; i < b; i++) if (road[i]) raw[i] *= STREET_EQ[kind[i]];
+    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3) this.utilRange(g, raw, ck[c], ck[c + 1]);
+  }
+  private utilRange(g: SimGrid, raw: Float32Array, a: number, b: number): void {
+    const { road, kind } = g;
+    for (let i = a; i < b; i++) if (road[i]) raw[i] *= STREET_EQ[kind[i]];
   }
 
   private trafficSmooth(g: SimGrid, raw: Float32Array, tmp: Float32Array, list: ChunkList, w: Win): void {
+    const { ck, rowAt } = list;
+    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3) this.smoothRange(g, raw, tmp, ck[c], ck[c + 1]);
+  }
+  private smoothRange(g: SimGrid, raw: Float32Array, tmp: Float32Array, a: number, b: number): void {
     const N = this.N;
     const { road, linkMask } = g;
-    const { ck, rowAt } = list;
-    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3)
-      for (let i = ck[c], b = ck[c + 1]; i < b; i++) {
+    for (let i = a; i < b; i++) {
         if (!road[i]) {
           tmp[i] = 0;
           continue;
@@ -711,13 +818,21 @@ export class FieldSystem {
   }
 
   private trafficCongestion(g: SimGrid, u: Float32Array, out: Float32Array, list: ChunkList, w: Win): void {
+    const { ck, rowAt } = list;
+    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3) this.congestionRange(g, u, out, ck[c], ck[c + 1]);
+  }
+  private congestionRange(g: SimGrid, u: Float32Array, out: Float32Array, a: number, b: number): void {
     const { road, kind } = g;
     const volume = this.volume;
-    const { ck, rowAt } = list;
-    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3)
-      for (let i = ck[c], b = ck[c + 1]; i < b; i++) {
+    for (let i = a; i < b; i++) {
         if (road[i]) {
           const us = u[i];
+          if (us === 0) {
+            // No trips: 1 − e^0 is 0 for every kind (most roads away from development).
+            out[i] = 0;
+            volume[i] = 0;
+            continue;
+          }
           const k = kind[i];
           out[i] = 1 - Math.exp(-us * INV_SCALE);
           volume[i] = VOL_STREET[k] ? out[i] : 1 - Math.exp(-us * VOL_K[k]);
@@ -726,12 +841,14 @@ export class FieldSystem {
   }
 
   private trafficSpill(g: SimGrid, out: Float32Array, list: ChunkList, w: Win): void {
+    const { ck, rowAt } = list;
+    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3) this.spillRange(g, out, ck[c], ck[c + 1]);
+  }
+  private spillRange(g: SimGrid, out: Float32Array, a: number, b: number): void {
     const { road, nearestRoad, roadDist } = g;
     const local = this.localTraffic;
     const spill = T.TRAFFIC_SPILL;
-    const { ck, rowAt } = list;
-    for (let c = rowAt[w.y0]; c < rowAt[w.y1 + 1]; c += 3)
-      for (let i = ck[c], b = ck[c + 1]; i < b; i++) {
+    for (let i = a; i < b; i++) {
         const r = nearestRoad[i];
         const v = r >= 0 ? out[r] : 0;
         local[i] = v;

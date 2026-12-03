@@ -229,6 +229,24 @@ function compare(world: World, g: SimGrid, p: PowerGrid, label: string) {
   ]);
 }
 
+/** The member lists: each label's list holds exactly its tiles, its lowest tile first (what a local relabel relies on). */
+function lists(world: World, p: PowerGrid, label: string) {
+  const { members, start } = p as unknown as { members: Int32Array; start: Int32Array };
+  const size = new Int32Array(p.compCount);
+  const first = new Int32Array(p.compCount).fill(-1);
+  for (let i = 0; i < world.area; i++) {
+    const c = p.comp[i];
+    if (c < 0 || !world.ownedAt(i)) continue;
+    size[c]++;
+    if (first[c] < 0) first[c] = i;
+  }
+  for (let c = 0; c < p.compCount; c++) {
+    if (start[c + 1] - start[c] !== size[c]) throw new Error(`${label}: list size of ${c}`);
+    if (members[start[c]] !== first[c]) throw new Error(`${label}: list of ${c} does not start at its lowest tile`);
+    for (let k = start[c]; k < start[c + 1]; k++) if (p.comp[members[k]] !== c) throw new Error(`${label}: list of ${c} holds ${members[k]}`);
+  }
+}
+
 describe('O2 power: cached labels and the exact supply / demand classes (§3.3)', () => {
   it('50 random cities (legacy frame and 3×3 regions, brownouts, dark grids, offline plants): equal to the whole-map BFS', () => {
     let brownouts = 0;
@@ -298,8 +316,9 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
     compare(w, g, p, 'banded');
   });
 
-  it('Step 9: conductor changes merged into the labels (splits, merges, removed plants, ex-building tiles) equal a whole relabel, on 40 random cities', () => {
+  it('Step 9: conductor changes merged into the labels (splits, merges, removed plants, ex-building tiles; in place or renumbered) equal a whole relabel, on 40 random cities', () => {
     let local = 0;
+    let inPlace = 0;
     let splits = 0;
     for (let k = 0; k < 40; k++) {
       const region: FrameRegion = k % 2 === 0 ? 3 : LEGACY_REGION;
@@ -327,14 +346,20 @@ describe('O2 power: cached labels and the exact supply / demand classes (§3.3)'
           if (b) w.removeBuilding(b.id);
         }
         const l0 = p.localRelabels;
+        const i0 = p.inPlaceRelabels;
         g.scan(w);
         p.compute(w, g);
         if (p.localRelabels > l0) local++;
+        if (p.inPlaceRelabels > i0) inPlace++;
         if (p.compCount > before) splits++;
         compare(w, g, p, `city ${k} step ${step}`);
+        lists(w, p, `city ${k} step ${step}`);
       }
     }
     expect(local).toBeGreaterThan(200);
+    // Most keep every label number (only the changed labels' member lists are rebuilt); the rest renumber.
+    expect(inPlace).toBeGreaterThan(100);
+    expect(local - inPlace).toBeGreaterThan(20);
     expect(splits).toBeGreaterThan(10);
   });
 });

@@ -145,8 +145,8 @@ export class SimGrid {
   private readonly rowKinds: Int32Array;
   private readonly rowDirty: Uint8Array;
   /**
-   * Rows mirrored since the power labels were last built (PowerGrid reads and clears it: a conductor change there is
-   * merged into the labels without a whole relabel, Step 9).
+   * Rows where a tile started or stopped conducting since the power labels were last built (PowerGrid reads and clears
+   * it: such a change is merged into the labels without a whole relabel, Step 9).
    */
   readonly condRows: Uint8Array;
   /**
@@ -403,7 +403,7 @@ export class SimGrid {
     let by1 = this.rby1;
     // Per-row shares of the totals (a later partial scan sums them): each row's fingerprint and counts.
     rowDirty.fill(0, y0, y1 + 1);
-    this.condRows.fill(1, y0, y1 + 1);
+    const condRows = this.condRows;
     let row = -1;
     let rs = 0;
     let rr = 0;
@@ -428,6 +428,9 @@ export class SimGrid {
       for (let i = ck[c], e = ck[c + 1]; i < e; i++) {
         const t = tiles[i];
         const z = t.zone;
+        const id = t.buildingId;
+        // A tile that starts or stops conducting marks its row for the power labels (Step 9).
+        if ((road[i] !== 0 || zone[i] !== 0 || bld[i] >= 0) !== (t.road || z !== 0 || id >= 0)) condRows[cy] = 1;
         zone[i] = z;
         level[i] = t.level;
         const ab = t.abandoned ? 1 : 0;
@@ -435,7 +438,6 @@ export class SimGrid {
         wealth[i] = t.wealth;
         const w = t.terrain === WATER ? 1 : 0;
         water[i] = w;
-        const id = t.buildingId;
         bld[i] = id;
         const gr = t.ground;
         ground[i] = gr;
@@ -534,11 +536,16 @@ export class SimGrid {
       this.roadsBuilt = true;
       roadsChanged = true;
       if (local) {
+        // Access may change up to 2·RANGE + 2 tiles from the changed roads (localAccess's inner window).
+        const m = 2 * RANGE + 2;
+        const N = this.N;
+        this.noteRoadChange(Math.max(0, this.rbx0 - m), Math.max(0, this.rby0 - m), Math.min(N - 1, this.rbx1 + m), Math.min(N - 1, this.rby1 + m));
         this.localRoadCaches(world);
         this.localRoads++;
       } else {
         this.computeAccessOwned();
         this.buildRoadCaches();
+        this.roadBuilds++;
       }
     }
     if (roadsChanged || world.slotsVersion !== this.slotsSeen) this.computeEdgePoints(world);
@@ -552,6 +559,35 @@ export class SimGrid {
     // copies its own rect).
     if (roadsChanged && !local) world.fields.alleyNear.set(this.alleyNear);
     this.rbx1 = -1;
+  }
+
+  /**
+   * Whole road-cache builds so far, and the box that local updates changed road, kind, link, access or alley values in
+   * since FieldSystem's last whole traffic pass took it (`takeRoadChanges`): traffic recomputes around it (Step 9).
+   */
+  roadBuilds = 0;
+  private cbx0 = 0;
+  private cby0 = 0;
+  private cbx1 = -1;
+  private cby1 = -1;
+  private noteRoadChange(x0: number, y0: number, x1: number, y1: number): void {
+    if (this.cbx1 < this.cbx0) {
+      this.cbx0 = x0;
+      this.cby0 = y0;
+      this.cbx1 = x1;
+      this.cby1 = y1;
+      return;
+    }
+    if (x0 < this.cbx0) this.cbx0 = x0;
+    if (y0 < this.cby0) this.cby0 = y0;
+    if (x1 > this.cbx1) this.cbx1 = x1;
+    if (y1 > this.cby1) this.cby1 = y1;
+  }
+  /** The road change box since the last call (x1 < x0 when nothing changed), and clear it. */
+  takeRoadChanges(): { x0: number; y0: number; x1: number; y1: number } {
+    const r = { x0: this.cbx0, y0: this.cby0, x1: this.cbx1, y1: this.cby1 };
+    this.cbx1 = -1;
+    return r;
   }
 
   /** Largest box of changed road tiles updated locally (tiles); a bigger one (a long road drag) rebuilds whole. */
