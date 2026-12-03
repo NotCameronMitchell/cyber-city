@@ -850,7 +850,7 @@ describe('§9.6 item 7: epilogue cards draw only in Chapter VII with their flags
   // Played, not forced: an ended city on Relaxed with a player who opens each COMMS card 20 s after it arrives. A Charter
   // Review is queued every 1,080 sim days (67 s at speed 3, 540 s at speed 1), so one is always due when a deck slot
   // opens; it must not take every slot (review fix w4fix: before it, 4 of 4 slots went to reviews at speed 3).
-  const playEnded = (secPerDay: number, slots: number, funds: number) => {
+  const playEnded = (secPerDay: number, slots: number, funds: number, trace?: number) => {
     const g = new Game();
     g.settings.storyPace = 'relaxed';
     g.settings.lowerDetail = false;
@@ -859,6 +859,11 @@ describe('§9.6 item 7: epilogue cards draw only in Chapter VII with their flags
     const st = w.story;
     const d = g.story;
     w.funds = funds;
+    if (trace !== undefined) {
+      // Trace 100 reached after the ending (carry 40): the Clip is due.
+      st.trace = trace;
+      delete st.flags.revealed;
+    }
     expect(st.flags.larkKnows && st.flags.cleanGlass).toBe(true); // ep.kite and ep.seam can come
     const arrived: { id: string; sec: number }[] = [];
     const forced: string[] = [];
@@ -927,6 +932,11 @@ describe('§9.6 item 7: epilogue cards draw only in Chapter VII with their flags
     const ids = playEnded(1 / 16, 4, -1e7);
     expect(ids, ids.join(' ')).toContain('sys.bailout');
     expect(ids, ids.join(' ')).toContain('ep.review');
+  }, 60_000);
+
+  it('an ended city that reaches Trace 100 gets the Clip in COMMS at the deck gap, never opening by itself (carry 40)', () => {
+    const ids = playEnded(1 / 16, 3, 1e9, 100);
+    expect(ids, ids.join(' ')).toContain('sys.revealed');
   }, 60_000);
 });
 

@@ -1018,7 +1018,7 @@ Steps 1 to 3 skip the 60-day gap and the chance roll. Without step 4, a card tha
 
 - Faction cards, ⚑ cards and non-urgent system cards (the Charter Review, Full Recall) arrive as an **incoming banner** (§8.3) and wait in COMMS; the game keeps running.
 - **No-answer default:** once a card has waited **20 sim days and the pace's `pendingMinSec` unpaused real seconds** (Relaxed 300, Normal 180, Brisk 60; both), the **‡ default** applies. A toast says "No answer. {faction} took that as a yes." and the log records it as *(no answer)*. The day count alone would fire in 10 s at speed 1 and about 1 s at speed 3. The real-second timer restarts on load.
-- Only urgent system cards (`sys.bailout`, `sys.revealed`) open immediately, pause the sim and have no *Later*. After an ending the bailout is no longer urgent: it waits for a full deck slot and arrives in COMMS like the Charter Review (§7.8b).
+- Only urgent system cards (`sys.bailout`, `sys.revealed`) open immediately, pause the sim and have no *Later*. After an ending neither is urgent: the bailout and the Clip wait for a full deck slot and arrive in COMMS like the Charter Review (§7.8b), so a finished story never opens a card by itself.
 
 **Spot rules** set `{district}` and `at: spot`. The closed list:
 
@@ -1335,6 +1335,7 @@ when `funds < -5000` · system · cd 360d
 - **Take the civic bond.** ‡ → CR +10,000, `↻ −250/mo ×24mo "Civic bond"`, Board +3 (repays 6,000, so bailouts can't stack into a spiral)
 - **Take {patron}'s credit.** → CR +15,000, `[buildCostMul 1.15, 180d]`, patron +5
 - **Take Brine's salt.** → CR +8,000, Trace +8, Undertow +5
+- *Megacity (MEGACITY carry 40):* every CR amount and the bond's monthly payment × `bailoutScale(districts owned)` = 1 + 0.35 per district past the first (config.ts `BAILOUT_DISTRICT_SHARE`; a district's bills are about 0.35 of the first's), rounded to 100 CR and 10 CR a month. One district reads exactly as above; 8 districts read 34,500 / 51,700 / 27,600 CR and a bond of 860 a month (20,640 repaid, still under the cash).
 
 ##### `sys.revealed` · System · THE CLIP
 when `trace >= 100 & !revealed` · system · onShow `reveal`, flag `tuningActive`, Board −10, Basalt −10, Nacre −10, `[approvalAdd −5, 360d]` · sys `> exposed · Board, Basalt, Nacre −10`

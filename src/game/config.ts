@@ -2478,12 +2478,25 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
 /**
  * Credits for the next district, after an ending only, by districts owned before buying (§3.8). Fixed numbers,
  * never scaled with funds, one rule for both regions: income grows about linearly with districts, so each purchase
- * costs about the same real time. Placeholder step: 2.52 M for the 8th district, 2.88 M for the 9th, 8.64 M for the
- * 25th. Step 9 sets the step so a purchase is 8–12 unpaused minutes of the median city's net income at speed 1 at
- * that size (D1 at 7 districts, D1-5 at 7, 12, 18 and 24, §11.3); lower counts only matter for a city whose grants were lost.
+ * costs about the same real time: 525,000 for the 8th district, 600,000 for the 9th, 1.8 M for the 25th.
+ * Step 9 (MegaMayor under the PACING harness, Relaxed, speed 1): the median city's net income a month is 14k at 7
+ * districts (3×3, seeds 2091 / 7 / 31: 14.4k / 13.9k / 13k; 5×5: 11k / 15k), 21.5k at 12, 37k at 18 and 48k at 24
+ * (5×5, seeds 2091 and 7, buying and not), so a purchase costs 9.4 / 10.5 / 9.1 / 9.4 unpaused minutes of it (an
+ * unpaused minute at speed 1 is 4 months): inside §11.3's 8–12 at every checked size (placeholder 360,000: 38–60 min).
  */
-export const DISTRICT_PRICE_STEP = 360_000;
+export const DISTRICT_PRICE_STEP = 75_000;
 export const districtPrice = (owned: number): number => DISTRICT_PRICE_STEP * owned;
+
+/**
+ * Deficit help at megacity scale (carry 40; DESIGN.md: deficit help is fine, prices never follow the treasury). The
+ * bailout's cash (10,000 / 15,000 / 8,000) and the Civic bond's repayment (250 a month) as written for one district,
+ * × bailoutScale(owned) for a bigger city: + this share of the one-district amount for each district past the first.
+ * Measured (Step 9, MegaMayor at Charter Night + 10 min, 3×3 Brisk, seed 2091): monthly expenses 3,100 with one
+ * district, 10,600 with 8 (about 1,070 a district, 0.35 of the first), so the help still covers about three months of
+ * a broke city's bills at any size, and the bond still repays less than it lends. One district: exactly as before.
+ */
+export const BAILOUT_DISTRICT_SHARE = 0.35;
+export const bailoutScale = (owned: number): number => 1 + BAILOUT_DISTRICT_SHARE * Math.max(0, owned - 1);
 
 export const ANNEX = {
   lobbyFavor: 6,

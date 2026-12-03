@@ -93,14 +93,25 @@ export class ScriptedMayor {
    */
   private readonly ownGrid: boolean;
   private readonly span: number;
+  /**
+   * MegaMayor (Step 9): `power: false` leaves power to the caller (powerTurn, per power component), `recompute: false`
+   * skips the turn's closing recomputeAll (the caller runs one for every district), `popOf` reads the district's own
+   * residents for the service thresholds. Defaults keep the lone mayor exactly as it was.
+   */
+  private readonly autoPower: boolean;
+  private readonly autoRecompute: boolean;
+  private readonly popOf: (() => number) | null;
 
   constructor(
     readonly world: World,
     readonly sim: Simulation,
-    opts: { ox?: number; oy?: number; span?: number; services?: boolean; ownGrid?: boolean } = {},
+    opts: { ox?: number; oy?: number; span?: number; services?: boolean; ownGrid?: boolean; power?: boolean; recompute?: boolean; popOf?: () => number } = {},
   ) {
     this.services = opts.services ?? true;
     this.ownGrid = opts.ownGrid ?? false;
+    this.autoPower = opts.power ?? true;
+    this.autoRecompute = opts.recompute ?? true;
+    this.popOf = opts.popOf ?? null;
     const span = opts.span ?? 11;
     this.span = span;
     const N = world.N;
@@ -216,17 +227,29 @@ export class ScriptedMayor {
     this.sim.recomputeAll();
   }
 
+  /** The grid's hub tile index (a road tile every block links to). */
+  get hubIndex(): number {
+    return this.hub.y * this.world.N + this.hub.x;
+  }
+
+  /** The power rule: keep 25% headroom over `demand` (a reactor when unlocked and affordable, else solar). */
+  powerTurn(supply: number, demand: number): boolean {
+    const w = this.world;
+    if (supply === 0 || demand > supply * 0.75) {
+      if (!lockedReason(w, 'reactor') && w.funds > 9000) return this.place('reactor', 800);
+      if (supply < 600 || lockedReason(w, 'reactor')) return this.place('solar', 300);
+    }
+    return false;
+  }
+
   /** One planning turn (call monthly). */
   turn(): void {
     const w = this.world;
     const s = w.stats;
-    const pop = s.population;
+    const pop = this.popOf ? this.popOf() : s.population;
 
     // Power first: keep 25% headroom.
-    if (s.powerSupply === 0 || s.powerDemand > s.powerSupply * 0.75) {
-      if (!lockedReason(w, 'reactor') && w.funds > 9000) this.place('reactor', 800);
-      else if (s.powerSupply < 600 || lockedReason(w, 'reactor')) this.place('solar', 300);
-    }
+    if (this.autoPower) this.powerTurn(s.powerSupply, s.powerDemand);
     // Services as the city grows (only when comfortably funded). Head counts in ×10 units (MEGACITY §4).
     if (this.services && pop >= 2000 && this.count('precinct') < 1 + Math.floor(pop / 35000)) this.place('precinct', 3000);
     if (this.services && pop >= 5000 && this.count('clinic') < Math.floor(pop / 30000) + 1) this.place('clinic', 4000);
@@ -244,7 +267,17 @@ export class ScriptedMayor {
     for (const [role, dem] of order) {
       if (dem > 0.05 && this.emptyLots(role) < 5) this.zoneBlock(role, 800);
     }
-    this.sim.recomputeAll();
+    if (this.autoRecompute) this.sim.recomputeAll();
+  }
+
+  /** Place one building of `type` in this grid when it is unlocked and affordable with `reserve` left (Step 9's ending policies). */
+  build(type: BuildingType, reserve = 0): boolean {
+    return this.place(type, reserve);
+  }
+
+  /** Share of this grid's blocks already used (zoned or built on): 1 = nothing left to build. */
+  get usedShare(): number {
+    return this.blocks.length ? this.blocks.filter((b) => b.used).length / this.blocks.length : 1;
   }
 
   /** Track the funds low-water mark. */

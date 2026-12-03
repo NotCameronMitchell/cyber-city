@@ -1005,7 +1005,7 @@ export function grantsWaiting(game: Pick<Game, 'world'>): number {
   return game.world.region >= 3 ? Math.max(0, game.world.districts.grants | 0) : 0;
 }
 
-/** Credits line for a purchase (after an ending): "2,520,000 CR". */
+/** Credits line for a purchase (after an ending): "525,000 CR". */
 export function priceCredits(n: number): string {
   return credits(n);
 }

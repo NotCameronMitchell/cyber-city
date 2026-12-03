@@ -34,6 +34,7 @@ import {
   BUILDINGS,
   BUILD_REACTION_LIMIT,
   BUILD_REACTION_LIMIT_BY_TYPE,
+  bailoutScale,
   DISTRICTS,
   FACTION_BUILD_REACTIONS,
   FACTION_IDS,
@@ -245,8 +246,14 @@ const short = (f: FactionId) => FACTION_LABELS[f].short;
 const VERTICAL_DAY = 2;
 /** The Charter Review card, which gains one callback line (MEGACITY §9.4). */
 const REVIEW_CARD = 'ep.review';
-/** The urgent bailout (docs/PACING.md), an ordinary COMMS card once an ending is held (drawDeck, deliver). */
+/** The urgent bailout (docs/PACING.md); its cash and bond grow with the city (config bailoutScale, carry 40). */
 const BAILOUT_CARD = 'sys.bailout';
+/**
+ * Urgent system cards that are ordinary COMMS cards once an ending is held (drawDeck, deliver): they wait for a full
+ * deck slot, never the urgent gate, and never open by themselves. The bailout (a broke post-ending city is not
+ * interrupted once a sim year) and the Clip (Trace 100 reached after the ending, carry 40).
+ */
+const POST_ENDING_COMMS: readonly string[] = [BAILOUT_CARD, 'sys.revealed'];
 /**
  * Choices that last (MEGACITY §9): the marks re-derive at once after a story change, and after tile changes at most
  * every this many real seconds (growth changes tiles every frame at speed 3); never on the month tick.
@@ -971,9 +978,9 @@ export class StoryDirector implements EffectHost {
     const hidden: string[] = [];
     if (st.chapter >= 7)
       for (const [id, e] of Object.entries(LANDMARK_CARD_ENDING)) if (st.ending !== e && st.seen[id] === undefined) hidden.push(id);
-    // After the ending the bailout is an ordinary COMMS card (deliver): it waits for a full deck slot, never the urgent gate,
-    // so a broke post-ending city is not interrupted once a sim year and its queued Charter Review still comes.
-    if (st.ending && gate === 'urgent') hidden.push(BAILOUT_CARD);
+    // After the ending the bailout and the Clip are ordinary COMMS cards (deliver): they wait for a full deck slot, never
+    // the urgent gate, so a post-ending city is not interrupted and its queued Charter Review still comes.
+    if (st.ending && gate === 'urgent') hidden.push(...POST_ENDING_COMMS);
     const hiddenSeen = hidden.map((id) => st.seen[id]);
     for (const id of hidden) st.seen[id] = w.tick;
     // A Charter Review is queued every 1,080 sim days (about a minute at speed 3), so one is always due when a Relaxed deck
@@ -1041,7 +1048,7 @@ export class StoryDirector implements EffectHost {
     this.applying++;
     applyEffects(this, card.onShow, { spot });
     this.applying--;
-    if (!(card.kind === 'system' && URGENT_SYSTEM.has(card.id)) || (card.id === BAILOUT_CARD && st.ending)) {
+    if (!(card.kind === 'system' && URGENT_SYSTEM.has(card.id)) || (st.ending && POST_ENDING_COMMS.includes(card.id))) {
       st.pending = { card: card.id, tick, spot };
       this.pendingSec = 0;
       this.banner = {
@@ -2004,8 +2011,24 @@ export class StoryDirector implements EffectHost {
   }
 
   private choicesOf(card: Card): readonly Choice[] {
+    if (card.id === BAILOUT_CARD) return this.bailoutChoices(card);
     return card.choices.length ? card.choices : [CONTINUE];
   }
+
+  /** The bailout's choices for this city's size: cash and bond × bailoutScale(owned) (one district: as written). */
+  private bailoutChoices(card: Card): readonly Choice[] {
+    const n = this.world.districts.owned.length;
+    const k = bailoutScale(n);
+    if (k === 1) return card.choices;
+    const memo = this.bailoutMemo;
+    if (memo && memo.n === n && memo.card === card) return memo.choices;
+    const scale = (e: Effect): Effect =>
+      e.t === 'funds' ? { ...e, v: Math.round((e.v * k) / 100) * 100 } : e.t === 'income' ? { ...e, perMonth: Math.round((e.perMonth * k) / 10) * 10 } : e;
+    const choices = card.choices.map((c) => ({ ...c, fx: c.fx.map(scale) }));
+    this.bailoutMemo = { n, card, choices };
+    return choices;
+  }
+  private bailoutMemo: { n: number; card: Card; choices: readonly Choice[] } | null = null;
 
   // ── View (§10.9) ──────────────────────────────────────────────────────────
 

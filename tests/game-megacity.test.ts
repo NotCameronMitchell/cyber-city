@@ -5,7 +5,7 @@
 // backlog, 'auto' sleep on strain, the lower-detail speed cap and the autosave interval.
 
 import { describe, expect, it } from 'vitest';
-import { ANNEX, DISTRICTS, LOW_DETAIL, REGION, SAFETY, SKYBRIDGE, SLEEP, SLICE, STORY_PACE, districtPrice } from '../src/game/config';
+import { ANNEX, DISTRICTS, LOW_DETAIL, REGION, SAFETY, SKYBRIDGE, SLEEP, SLICE, STORY_PACE, DISTRICT_PRICE_STEP, districtPrice } from '../src/game/config';
 import type { GameEventMap } from '../src/game/events';
 import { AUTOSAVE_MONTHS, AUTOSAVE_WAIT_MS, AutosaveClock } from '../src/game/autosave';
 import { FrameGuard, STRAIN_MIN_FRAMES, frameCapMs, p95Of } from '../src/game/frameGuard';
@@ -171,7 +171,7 @@ describe('buying districts (§3.8: after an ending only, a fixed price by distri
     w.story.ending = 'quiet';
     w.districts.epilogueSec = 123;
     const price = districtPrice(w.districts.owned.length);
-    expect(price).toBe(360_000 * w.districts.owned.length);
+    expect(price).toBe(DISTRICT_PRICE_STEP * w.districts.owned.length);
     const view = g.districtView();
     expect(view.slots[s].price.text).toBe(`${price.toLocaleString('en-US')} CR · or wait for the next grant`);
     expect(g.annex(s).ok).toBe(true); // no grant: annex buys after an ending
