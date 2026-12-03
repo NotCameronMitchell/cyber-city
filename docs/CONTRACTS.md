@@ -147,9 +147,128 @@ rights"). New metrics `wealth.high`, `wealth.low`, `roads.highway`,
 drivers and capped power terms for alleys (≤ 60 Undertow) and skyways
 (≤ 100 Kites). The deck gains 11 cards; there are no new chapter beats.
 
+## Megacity layer
+
+Districts, scale, skybridges, variety, city transfer and desktop polish
+(`docs/MEGACITY.md`, the binding spec; DESIGN.md "Megacity decisions" records
+the calls taken while building it). Numbers in `config.ts` are tuning knobs;
+names, shapes and the save format are contract.
+
+**The frame** (`types.ts`, `frame.ts`, MEGACITY §3.1).
+
+* A district slot is `SLOT` = 64 tiles a side. A region is `Region` = 3 | 5
+  slots a side (`FrameRegion` adds `LEGACY_REGION` = 1, the 64×64 test
+  frame). A World's side `N` = 64 × region (192 or 320) and `area` = N² are
+  fixed per World; every system copies them at construction (no module-level
+  map size). Index = `y * N + x`. `scratchFor(make)` hands out per-area
+  scratch arrays.
+* `SlotId` = `sy * region + sx`; the start slot is the centre,
+  `startSlot(r)` = (r² − 1) / 2. `world.slotAt(x, y)` = `(y >> 6) * region +
+  (x >> 6)` (−1 off the map); `isOwned(x, y)` / `ownedAt(i)` read the owned
+  mask; actions refuse locked tiles, the sim skips them.
+* Each slot has a `DistrictKind` (shore, shoals, sunk, flats, terraces,
+  reedmere, skeleton, tarmac, bazaar) and a `DistrictVariant` 0..3; tiles
+  carry a `Ground` (Plain, Reed, Brownfield, Rubble; bits 22–23).
+* `districts/slots.ts`: `slotX`, `slotY`, `slotId`, `validSlot`, `slotRect`,
+  `slotCentre`, `slotNeighbours`, `slotOffset`, `ringOf`, `ringKey`,
+  `slotAtRingKey`, `adjacentLocked`, `startSlotOf`, `artOffset` / `artXY` (a
+  slot's tile → art coordinates), and `SegmentFrame` / `rebuildSegments`:
+  the owned rows as runs, so loops walk owned land only.
+
+**Districts** (`districts/*.ts`).
+
+* `layout.ts` deals each region's kinds and variants from the seed (ring 1
+  fixed, ring 2 by `RING2_ORDER` / `RING2_QUOTA`); `terrain.ts` paints a
+  slot's terrain from its preset and blends borders; `annex.ts` places a
+  slot's content; `effects.ts` the per-district rules; `daily.ts` the banded
+  daily hook; `goals.ts` the district goals; `names.ts` the neighbourhood
+  names; `migrate.ts` the save frame (below).
+* `World.annex(slot)` opens a slot (one `tiles` touch for its rect, then the
+  `annex` event). `Game.annex(slot, lease?)` spends a grant;
+  `Game.buyDistrict(slot, lease?)` pays `districtPrice(owned)` =
+  `DISTRICT_PRICE_STEP` × owned (after an ending). `Game.districtView()` is
+  the City map's model.
+
+**Save v4** (`world.ts`, `districts/migrate.ts`, `saveStore.ts`, §3.10).
+
+* `SAVE_VERSION = 4`, `SAVE_VERSIONS_SUPPORTED = [1, 2, 3, 4]`. A v4 save adds
+  `region`, `size` (= 64 × region), `scale` (people per v3 person, 10),
+  `districts` (`DistrictSave`: kinds, variants, owned in annex order, grants,
+  bought, annexedAt, leases, epilogueSec, goalsDone, ruinsRestored) and
+  `tileBlocks` (one base64 block per owned slot, 4,096 tiles × 3 bytes,
+  little-endian, row-major; no `tiles`). Locked slots are regenerated from the
+  seed.
+* v1–v3 saves migrate to a 3×3 region: the old map becomes the start slot
+  (offset +64 on both axes; every stored tile index and x / y is remapped,
+  `reframe`), head counts × 10 when `scale` is missing (`upgradeSave`).
+  `upgradeRegion` grows a 3×3 save into a 5×5 once (`growSlot`).
+* `validateSaveShape` / `isFutureSave`: a version above 4, or a v4 save whose
+  region or size this build does not know, is a **future save**: the build
+  never overwrites it (`Game.saveBlocked`), keeps a raw copy in `.future`, and
+  a later build offers it back (`keptCityInfo()`, `restoreKept()`).
+* Keys: `SAVE_KEY` (`cybercity.save.v1`) and its suffixes `.prev` (Previous
+  city), `.future` (a newer build's city kept by an older one), `.unreadable`,
+  `.v2` / `.v3` (the pre-migration copy), `.mirror` (a second copy, every
+  `REGION[r].mirrorEverySec`) and `.stale`. On a full quota the write evicts
+  `EVICTION_ORDER` = stale, unreadable, mirror, never the main save or `.prev`.
+* **Envelopes:** a value may be `{"version", "region", "cityName",
+  "maxPopulation", "savedAt", "scale", "z"}` with `z` the gzip-base64 save
+  (`packEnvelope`, CompressionStream). The mirror is written as an envelope
+  above 300,000 characters (`MIRROR_PLAIN_MAX`), and an envelope in
+  `SAVE_KEY` boots and is rewritten plain. Headers are read without
+  unpacking (`readHeader`), so an older build can see a newer city's name,
+  region and version.
+* A replacement (New City over a city with progress, Import, Grow, Restore)
+  copies the current city to `.prev` and saves the incoming city before
+  anything in memory changes; a failed copy or save changes nothing.
+
+**City transfer file** (`transfer.ts`, `ui/transfer.ts`, §13).
+
+* Text, UTF-8, `text/plain`: line 1 `CYBERCITY 1` (`TRANSFER_MAGIC`,
+  `TRANSFER_FORMAT`), line 2 a header JSON (≤ 2,048 characters), then the body
+  wrapped at 76 columns, then a newline. Header: `game` ('cyber-city'),
+  `format`, `save` (the save version), `region`, `city`, `seed`, `day`,
+  `pace`, `pop`, `districts`, `chapter`, `ending`, `exported`, `enc`
+  ('gzip-b64' or 'json'), `bytes`, `sum` (FNV-1a of the save JSON) and `zsum`
+  (FNV-1a of the payload, so any changed character reads as damaged).
+* Limits: the file ≤ 2 MiB, unpacked ≤ 4 MiB. File name
+  `{city-slug}-{yyyy-mm-dd}.cybercity.txt` (`cityFileName`, the slug ≤ 24 characters).
+* `buildCityFile`, `readCityFile` (never throws; returns a reason), `fileFacts`
+  (the preview's lines), `sameCity` (seed and region), `insideFrame` (the
+  §13.3 checks), `exportPlan` (Share / Download / Copy as text, Copy last).
+  `Game.exportCity()` and `Game.importCity(save, pace?)`; the import keeps the
+  replaced city as Previous city.
+
+**New modules.** `game/`: `autosave.ts` (clock), `cityEvents.ts` (City life),
+`device.ts` (device class, micro-benchmark, `defaultRegion`), `frame.ts`,
+`frameGuard.ts` (the per-frame sim budget), `heights.ts` (drawn tops for the
+skybridge rule), `marks.ts` (choices that last), `parcels.ts` (merged lots),
+`saveStore.ts`, `storage.ts` (guarded `localStorage`), `transfer.ts`;
+`game/sim/`: `owned.ts` (owned-land masks), `slice.ts` (a day cut into units
+across frames), `tiers.ts`; `render/`: `atlas.ts` (City map impostors),
+`districts.ts` (fog, boundary, pins, district label), `passes.ts` (pass
+counting); `render/art/`: `kit.ts`, `styles.ts`, `faction.ts`,
+`landmarks.ts`, `landmarkLive.ts`, `legacy.ts`, `marks.ts`, `vertical.ts`
+(skybridge skins and walkers), `crowds.ts`, `boats.ts`, `festival.ts`,
+`weather.ts`, `skytraffic.ts`; `ui/`: `citymap.ts`, `transfer.ts`,
+`tooltip.ts`, `shortcuts.ts` (the ? sheet).
+
+**New events** (`events.ts`): `annex` {slot, kind, variant}; `grant`
+{grants, why: 'chapter' | 'ending' | 'epilogue' | 'migrated'}; `terrain`
+{x0, y0, x1, y1} (Pump House reclamation); `districtGoal` {slot, id};
+`cityEvent` {id, phase: 'start' | 'end', slot?}. `world` fires when Game
+swaps in a new World (New City, Import, Grow, Restore): systems re-read `N`.
+
+**Browser checks.** `npm run check:browser` (`scripts/browser/run.cjs`,
+Playwright and Chromium against a production build; not part of `vitest
+run`): v1–v4 saves, the transfer flows, the desktop and phone layouts, the
+terrain hashes, the single-file build from `file://`, the service worker's
+update and, with `--stale-ref <v3 ref>`, a stale v3 build against v4 saves.
+
 ## Coordinates
 
-* Tile (x, y), 0..63. Index `y * 64 + x`. "North" = y-1, "East" = x+1.
+* Tile (x, y), 0..N−1 with N = 64 × region per World (192 or 320; 64 only
+  in the legacy test frame). Index `y * N + x`. "North" = y-1, "East" = x+1.
 * World px (zoom 1): tile top corner `((x - y) * 32, (x + y) * 16)`; diamond is
   64 × 32. Height goes up (negative y). Helpers in `camera.ts`.
 * Draw order back→front = ascending `x + y` (then ascending x). A multi-tile

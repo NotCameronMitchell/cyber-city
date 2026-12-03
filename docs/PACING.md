@@ -63,7 +63,15 @@ Only these open by themselves and pause the sim:
 - the key choices: `ch1.lark`, `ch2.vote`, `ch3.pier`, `ch4.brine`, `ch5.choice`,
   and `ch6.count` (it opens Charter Night);
 - Charter Night, ending cards and Log 6 after them;
-- urgent system cards: `sys.bailout`, `sys.revealed` (`URGENT_SYSTEM`);
+- urgent system cards: `sys.bailout`, `sys.revealed` (`URGENT_SYSTEM`), **until an
+  ending is chosen**. After an ending both wait in COMMS as the pending card,
+  like the Charter Review, and take their ‡ default after 20 sim days and the
+  pace's `pendingMinSec` (`POST_ENDING_COMMS`, `story/director.ts`; MEGACITY
+  §9.4): the sandbox never opens a card over the map by itself. The bailout's
+  cash and bond scale with the city's districts when it is shown
+  (`bailoutScale(owned)` = 1 + 0.35 per district past the first, config.ts):
+  10,000 / 15,000 / 8,000 CR with one district, 34,500 / 51,700 / 27,600 with
+  eight;
 - a **direct reply** to the choice just made: a card queued `+0d` by that
   choice, its Silt Log, or the chapter reward when that choice completed the
   chapter. It opens right after the card closes, on every pace.
@@ -89,7 +97,28 @@ the chapter title card is on screen the story UI holds the director
 the chapter starts), and a card already open waits behind it unshown. On a new
 game the boot card opens once the title is tapped or times out.
 
-## Clarity surfaces
+## After the ending (Megacity)
+
+The story keeps a slow pulse after the ending without interrupting (MEGACITY
+§3.8, §9.4, §9.5); none of it pauses the game or opens by itself:
+
+- **Epilogue land grants.** While a district is locked and no grant is unspent,
+  Game counts unpaused real seconds (`districts.epilogueSec`, saved) and grants
+  one more every `pace.chapterMinSec × REGION[R].epilogueGrantMul`: 1,440 /
+  840 / 600 s on Relaxed / Normal / Brisk on a 3×3 region, half that (720 /
+  420 / 300 s) on a 5×5. Each arrives as one ticker line ("A land grant
+  arrives: the city may annex again.") and the ✦ token: no card, banner or
+  pause. Buying a district never resets the clock. Measured (Step 9, MEGACITY
+  §11.6): a Relaxed 3×3 city owns all 9 districts 48 min after Charter Night
+  and a 5×5 city all 25 after 216 min without spending a credit; the longest
+  stretch after the ending without a new district, a district goal or a
+  milestone is 24.0 min (≤ 30).
+- **Epilogue cards and Charter Reviews** arrive in COMMS. A Charter Review
+  alternates with other cards, and the deck slot a review gives up goes to a
+  ready epilogue card when there is one.
+- **`sys.bailout` and `sys.revealed`** wait in COMMS after an ending (above).
+
+
 
 - **What's going on** (`Card.brief`, ≤ 220 chars): a labelled plain-language box
   under the card title, visually distinct from the in-voice body. The text block

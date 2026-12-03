@@ -8,6 +8,8 @@ It covers road tiers (Street, Avenue, Highway, Back Alley, On-ramp) and Skyways;
 
 **Precedence.** `docs/DESIGN.md` (owner decisions) wins over this doc. `docs/STORY.md` stays the binding story spec; this doc only adds deck cards, mood rows, power terms, spot rules and build reactions to it. `docs/CONTRACTS.md`, `docs/STORY-CONTRACT.md` and `docs/PACING.md` still hold; §2 lists the additive changes to them.
 
+**Megacity units (Step 9 of docs/MEGACITY.md).** The Megacity update put ten times the people in every building (MEGACITY §4: `POP_SCALE` 10, plus a density pass for offices and fabs). The unlock populations in this doc (the milestone list in §2.8, the unlock order, the road table in §3, the Skyway and the port headings in §5, the tray lock line) are written in those units, ×10 against this doc's first version: Back Alley 12,000 (the Undertow arrives), Avenue and Academy 15,000, Highway, On-ramps and Seaport 50,000, Airport and Skyway 120,000, Spaceport 300,000, on the milestones Boomtown 15,000, Neon Metro 50,000, Megacity 120,000 and Thousand Lamps 300,000. Money stays at per-building parity (prices, upkeep and incomes as written; per-head rates fell ×10). Job counts in the building tables and the measured results of §10.4–§10.5 are the v3 units they were measured in; `config.ts` holds today's values.
+
 **Owner decisions this doc implements (interview):**
 
 | Topic | Decision |
@@ -39,7 +41,7 @@ It covers road tiers (Street, Avenue, Highway, Back Alley, On-ramp) and Skyways;
 | **Wealth tiers** | "Neighbourhoods have character. Where I put schools, parks and transit, blocks turn glassy and gold. Next to the runway they stay rough. Behind the back alleys, rents stay low and more people fit. I shape it, I don't paint it." | Build services and transit, keep noise and crime down, or keep a quarter affordable with back alleys; watch the Wealth lens and the block art change. Inspect a block to see its score, what lifts it and what holds it back. |
 | **Seaport** | "Cranes, container ships at night, Fab trade pouring in, and Old Brine's divers under the hulls." | Place a 4×4 port on one of the highlighted straight shores. |
 | **Airport** | "A runway with planes landing over the city lights. A business district a few blocks out. Noise." | Place a 6×6 airport on open land, away from homes; the ghost shows which homes it would make loud. |
-| **Spaceport** | "The megaproject. A launch tower rises over several minutes; then, on clear nights, a column of light leaves the city. Every faction wants the keys." | Place it late (30,000 residents, 150,000 CR, with a confirm step), watch it rise, decide who holds the launch rights from its inspect sheet, then watch the launches. |
+| **Spaceport** | "The megaproject. A launch tower rises over several minutes; then, on clear nights, a column of light leaves the city. Every faction wants the keys." | Place it late (300,000 residents, 150,000 CR, with a confirm step), watch it rise, decide who holds the launch rights from its inspect sheet, then watch the launches. |
 | **Extras (optional)** | Academy (schools steer wealth), regional links (roads at the map edge bring trade), tourism (visitors pay). | §6. |
 
 ### 1.2 How they interlock
@@ -390,10 +392,10 @@ export interface RoadKindDef {
 
 export const ROAD_KINDS: readonly RoadKindDef[] = [
   { kind: 0, tool: 'road',    name: 'Street',     cost: 15, bridgeCost: 90,   upkeep: 0.6, bridgeUpkeep: 3,  capacity: 220,  speed: 1,    access: 3, rank: 1,  pollution: 1,   unlockPop: 0,    color: '#c8d0f0', meta: 'Lots ≤ 3 tiles',        desc: 'Streets carry traffic and power. Lots within 3 tiles can grow.' },
-  { kind: 1, tool: 'avenue',  name: 'Avenue',     cost: 40, bridgeCost: 200,  upkeep: 1.4, bridgeUpkeep: 6,  capacity: 480,  speed: 1.25, access: 3, rank: 2,  pollution: 1,   unlockPop: 1500, color: '#6f9bff', meta: '2× traffic · widens',   desc: "Wide and lit: twice a street's traffic. Drag over a street to widen it." },
-  { kind: 2, tool: 'highway', name: 'Highway',    cost: 90, bridgeCost: 360,  upkeep: 3.5, bridgeUpkeep: 12, capacity: 1100, speed: 1.8,  access: 0, rank: 3,  pollution: 1.4, unlockPop: 5000, color: '#ffb547', meta: '5× traffic · no lots',  desc: 'Five streets of traffic, but no lot can use it. Cross it with a street for on-ramps.' },
-  { kind: 3, tool: 'alley',   name: 'Back Alley', cost: 6,  bridgeCost: null, upkeep: 0.2, bridgeUpkeep: 0,  capacity: 90,   speed: 0.55, access: 1, rank: 0,  pollution: 0.6, unlockPop: 1200, color: '#a07cff', meta: 'Cheap homes · crime',   desc: 'Narrow and cheap. Homes beside it stay affordable and hold more people. Crews like the dark.' },
-  { kind: 4, tool: null,      name: 'On-ramp',    cost: 60, bridgeCost: null, upkeep: 1.5, bridgeUpkeep: 0,  capacity: 480,  speed: 1,    access: 3, rank: -1, pollution: 1,   unlockPop: 5000, color: '#f4f7ff', meta: '',                      desc: 'Joins the street grid to a highway.' },
+  { kind: 1, tool: 'avenue',  name: 'Avenue',     cost: 40, bridgeCost: 200,  upkeep: 1.4, bridgeUpkeep: 6,  capacity: 480,  speed: 1.25, access: 3, rank: 2,  pollution: 1,   unlockPop: 15000, color: '#6f9bff', meta: '2× traffic · widens',   desc: "Wide and lit: twice a street's traffic. Drag over a street to widen it." },
+  { kind: 2, tool: 'highway', name: 'Highway',    cost: 90, bridgeCost: 360,  upkeep: 3.5, bridgeUpkeep: 12, capacity: 1100, speed: 1.8,  access: 0, rank: 3,  pollution: 1.4, unlockPop: 50000, color: '#ffb547', meta: '5× traffic · no lots',  desc: 'Five streets of traffic, but no lot can use it. Cross it with a street for on-ramps.' },
+  { kind: 3, tool: 'alley',   name: 'Back Alley', cost: 6,  bridgeCost: null, upkeep: 0.2, bridgeUpkeep: 0,  capacity: 90,   speed: 0.55, access: 1, rank: 0,  pollution: 0.6, unlockPop: 12000, color: '#a07cff', meta: 'Cheap homes · crime',   desc: 'Narrow and cheap. Homes beside it stay affordable and hold more people. Crews like the dark.' },
+  { kind: 4, tool: null,      name: 'On-ramp',    cost: 60, bridgeCost: null, upkeep: 1.5, bridgeUpkeep: 0,  capacity: 480,  speed: 1,    access: 3, rank: -1, pollution: 1,   unlockPop: 50000, color: '#f4f7ff', meta: '',                      desc: 'Joins the street grid to a highway.' },
 ];
 // ROAD_COST, BRIDGE_COST, ROAD_UPKEEP, BRIDGE_UPKEEP stay exported (= the Street row) for old callers.
 // sim/tuning.ts: TRAFFIC_SCALE = ROAD_KINDS[RoadKind.Street].capacity (one source; WP-1).
@@ -405,7 +407,7 @@ export const ROAD_FLOW = { highwayReach: 6, highwayDivert: 0.55 } as const;
 export const ROAD_EFFECTS = { radius: 1, avenueLv: 0.03, avenueCrime: -0.03, alleyLv: -0.04, alleyCrime: 0.06 } as const;
 
 export const SKYWAY = {
-  perTile: 160, rampCost: 120, upkeep: 3, maxDrag: 24, bulldozeCost: 5, unlockPop: 12000,
+  perTile: 160, rampCost: 120, upkeep: 3, maxDrag: 24, bulldozeCost: 5, unlockPop: 120000,
   /** Deck height in world px (rail is 28). Pick slab z 46..56 (§3.7). */
   z: 52,
   capacity: 700, reach: 5, divert: 0.4,
@@ -496,16 +498,16 @@ export const SPACEPORT = {
   meta?: string;
 ```
 
-`stack` gets `needsRoad: true, skyAnchor: true`; `spire` and `arcology` get `skyAnchor: true`. New entries (inserted into `BUILDING_ORDER` **before `'stack'`**, after `'arcology'`, in this order: `academy`, `seaport`, `airport`, `spaceport`; the contract test keeps `slice(-7)` as the story types). Unlocks sit on the existing population milestones (`MILESTONES`: 1,500 Boomtown, 5,000 Neon Metro, 12,000 Megacity, 30,000 Thousand Lamps), so the milestone banner is their announcement:
+`stack` gets `needsRoad: true, skyAnchor: true`; `spire` and `arcology` get `skyAnchor: true`. New entries (inserted into `BUILDING_ORDER` **before `'stack'`**, after `'arcology'`, in this order: `academy`, `seaport`, `airport`, `spaceport`; the contract test keeps `slice(-7)` as the story types). Unlocks sit on the existing population milestones (`MILESTONES`: 15,000 Boomtown, 50,000 Neon Metro, 120,000 Megacity, 300,000 Thousand Lamps; Megacity units), so the milestone banner is their announcement:
 
 | id | name | category | size | cost | upkeep | power use | effect, radius | jobs (Fab) | pollution | noise | unlockPop | meta | other |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `academy` (X1) | Academy | services | 2 | 3,200 | 140 | 8 | education r12 | 30 (0) | 0 | none | 1,500 | `2×2 · schools` | `plural: 'Academies'`, color `#ffd0a0` |
-| `seaport` | Seaport | transport | 4 | 18,000 | 280 | 30 | none | 240 (240) | 0.3 | v 0.5 r6 | 5,000 | `4×4 · shore only` | `site: 'shore'`, `maxCount: 2`, `needsRoad`, color `#38c8ff` |
-| `airport` | Airport | transport | 6 | 45,000 | 650 | 80 | none | 320 (0) | 0.15 | v 0.9 r10 | 12,000 | `6×6 · loud` | `maxCount: 1`, `needsRoad`, `skyAnchor`, color `#e9f0ff` |
-| `spaceport` | Spaceport | transport | 6 | 150,000 | 1,800 | 300 | prestige r20 | 550 (250) | 0.2 | v 0.5 r8 (Step 7; was v 0.7 r12) | 30,000 | `6×6 · slow build` | `maxCount: 1`, `needsRoad`, `buildDays: 240`, color `#ff8f6b` |
+| `academy` (X1) | Academy | services | 2 | 3,200 | 140 | 8 | education r12 | 30 (0) | 0 | none | 15,000 | `2×2 · schools` | `plural: 'Academies'`, color `#ffd0a0` |
+| `seaport` | Seaport | transport | 4 | 18,000 | 280 | 30 | none | 240 (240) | 0.3 | v 0.5 r6 | 50,000 | `4×4 · shore only` | `site: 'shore'`, `maxCount: 2`, `needsRoad`, color `#38c8ff` |
+| `airport` | Airport | transport | 6 | 45,000 | 650 | 80 | none | 320 (0) | 0.15 | v 0.9 r10 | 120,000 | `6×6 · loud` | `maxCount: 1`, `needsRoad`, `skyAnchor`, color `#e9f0ff` |
+| `spaceport` | Spaceport | transport | 6 | 150,000 | 1,800 | 300 | prestige r20 | 550 (250) | 0.2 | v 0.5 r8 (Step 7; was v 0.7 r12) | 300,000 | `6×6 · slow build` | `maxCount: 1`, `needsRoad`, `buildDays: 240`, color `#ff8f6b` |
 
-Unlock order across the expansion: Back Alley 1,200 (when the Undertow arrives, `TURF.seedPop.undertow`), Avenue and Academy 1,500, Highway (with On-ramps) and Seaport 5,000, Airport and Skyway 12,000, Spaceport 30,000. Before 3,000 residents the expansion adds three unlocks, not five.
+Unlock order across the expansion (Megacity units): Back Alley 12,000 (when the Undertow arrives, `TURF.seedPop.undertow`), Avenue and Academy 15,000, Highway (with On-ramps) and Seaport 50,000, Airport and Skyway 120,000, Spaceport 300,000. Before 30,000 residents the expansion adds three unlocks, not five.
 
 Descriptions (≤ 90 chars, shown on wide-screen tray cards and the inspect subtitle):
 
@@ -564,7 +566,7 @@ There is no sim-side launch event: launches are scheduled in real time by `Game`
 | Neighbourhood (within 1) | – | land value +0.03, crime −0.03 | noise 0.45 at the tile, r2 | land value −0.04, crime +0.06, gang affinity +, **affordable quarter**: $ Hab Blocks hold ×1.1 residents and stay at most $$ (§4.4) | – |
 | Pollution multiplier | 1 | 1 | 1.4 | 0.6 | 1 |
 | Car speed (art) | 1 | 1.25 | 1.8 | 0.55 (bikes and walkers only) | 1 |
-| Unlock | start | 1,500 residents | 5,000 | 1,200 (the Undertow arrives) | with highways |
+| Unlock | start | 15,000 residents | 50,000 | 12,000 (the Undertow arrives) | with highways |
 | Links to | all but highway | all but highway | highway, ramp | all but highway | everything |
 
 All five conduct power (the existing rule "roads, zones and buildings conduct" is unchanged; `ui/grid.ts` needs no change). Skyways do not conduct.
@@ -696,7 +698,7 @@ The Skyway lives in the **Sky** tray, next to the Skybridge and the Ribbon Rail,
 - **Docks (derived):** a skyway tile over the footprint of a `skyAnchor` building docks that building. Zone towers never dock (a level change or abandonment would silently cut a working skyway). The sim recomputes docks on every scan (§3.8).
 - **Cost:** `perTile` 160 per new tile (land or water; it's elevated), + `rampCost` 120 per new ramp; × `buildCostMul`.
 - **Note:** if the finished network would have neither an active ramp nor a dock: `plan.note = "Lands nowhere"`.
-- **Unlock:** 12,000 residents (Megacity, with the Airport, its first new anchor).
+- **Unlock:** 120,000 residents (Megacity, with the Airport, its first new anchor).
 - **Upkeep:** 3 per tile per month, budget line "Skyways".
 - **Building over sky:** placing a building on a tile with sky is refused ("Skyway in the way") unless the type has `skyAnchor`. Zoning and roads under a skyway are fine.
 
@@ -864,7 +866,7 @@ if |streak[i]| ≥ WEALTH.streak (5):
 
 - One table drives every consumer through `wealth.ts` (`zoneCapacity`, `zoneTaxMul`, `zonePowerMul`, `zonePollution`). The four duplicate capacity tables (census.ts `CAPACITY`, fields.ts `ZONE_CAPACITY`, budget.ts `CAPACITY`, game.ts inspect) and `power.ts ZONE_DRAW` / fields.ts `ZONE_POLLUTION` all switch to it. Hot loops precompute flat `Float32Array` tables indexed `z * 12 + l * 3 + t`, plus the affordable factor from `fields.alleyNear`.
 - **Tax:** `base[z] += zoneCapacity(z, l, t, affordable) × yieldMul × zoneTaxMul(z, t)`; `yieldMul` keeps its land-value term. Net per tile at the same land value: res $$ 1.19×, $$$ 1.44×; com $$ 1.25×, $$$ 1.52×; ind $$ 1.24×, $$$ 1.62×; plus the higher land value that comes with the tier.
-- **Population cost is small on purpose.** Chapter goals count current population (STORY.md: 3,000 / 7,000 / 12,000 / 18,000) and the HUD shows it, so a player who follows this spec's advice (schools, parks, transit) must not watch population fall. At most −10% per $$$ home (−5% at $$), carried by +44% tax, and the report says so in one line: "Tiers: −120 residents · +340 CR/mo" (`stats.tierEffect`, against an all-$ city, affordable quarters included). B4 and a WP-1/Step 7 test hold the well-served city to M1's population (§10.3).
+- **Population cost is small on purpose.** Chapter goals count current population (STORY.md: 30,000 / 70,000 / 120,000 / 180,000) and the HUD shows it, so a player who follows this spec's advice (schools, parks, transit) must not watch population fall. At most −10% per $$$ home (−5% at $$), carried by +44% tax, and the report says so in one line: "Tiers: −120 residents · +340 CR/mo" (`stats.tierEffect`, against an all-$ city, affordable quarters included). B4 and a WP-1/Step 7 test hold the well-served city to M1's population (§10.3).
 - **Affordable quarter (back alleys).** A $ Hab Block with an Alley within 1 (`fields.alleyNear`) holds ×1.1 residents (and pays tax on them) and is capped at $$. This is the player's "keep it affordable" lever: more people per tile, more crime (alleys add +0.06), lower land value, and the Undertow likes it (§8). The Back Alley tray card says "Cheap homes · crime"; inspect shows a note "Affordable quarter: +10% residents".
 - **Demand:** not split by tier. Fewer residents per rich tile raise residential demand, so the city keeps building homes elsewhere; this is the gentrification loop, and it self-balances.
 - **Approval** (`census.approval`): `+ 6 × share(res developed at $$ or $$$) − 10 × avgNoise`. No squeeze term (Appendix C): the social cost of a rich city lives in the story (the Board's "Priced out" mood and the `ex.pricedout` card), where it is explained. A flat-land city without highways or ports keeps today's approval while it is all $; waterfront $$ blocks on generated maps add a point or two.
@@ -926,7 +928,7 @@ Implementation shape (WP-4): the zone model id becomes `((((zone − 1) × 3 + l
 
 All three are `transport` buildings: square footprints, `needsRoad`, taxed jobs (the budget's landmark rule extends to `transport`), one budget upkeep line per type ("Seaports", "Airports", "Spaceports"). Their trips use the perimeter access tile (§3.8), so big footprints never drop trips. All three cost more than `SAFETY.confirmCost`, so placing one always takes a ✓ (§7.7).
 
-### 5.1 Seaport (4×4, 18,000 CR, upkeep 280, 30 MW, 240 Fab jobs, unlock 5,000 residents, max 2)
+### 5.1 Seaport (4×4, 18,000 CR, upkeep 280, 30 MW, 240 Fab jobs, unlock 50,000 residents, max 2)
 
 **Placement** (planAction, in addition to the building rules):
 
@@ -950,7 +952,7 @@ All three are `transport` buildings: square footprints, `needsRoad`, taxed jobs 
 
 **Opening:** the first ship starts its approach the moment the port opens (no empty berth after spending 18,000), and the once-per-city banner shows "SEAPORT OPEN · +260 Fab jobs" (§5.4).
 
-### 5.2 Airport (6×6, 45,000 CR, upkeep 650, 80 MW, 320 Market jobs, unlock 12,000 residents, max 1)
+### 5.2 Airport (6×6, 45,000 CR, upkeep 650, 80 MW, 320 Market jobs, unlock 120,000 residents, max 1)
 
 **Placement:** 36 clear land tiles, road access, `maxCount` 1 ("One Airport per city"). The runway always runs along +x (the screen's down-right diagonal); no rotation, no `facing`.
 
@@ -969,7 +971,7 @@ All three are `transport` buildings: square footprints, `needsRoad`, taxed jobs 
 
 **Opening:** the first cycle starts at phase 0 (a landing) when the airport opens, and the banner shows "AIRPORT OPEN · +320 jobs" (with X3: "AIRPORT OPEN · +1,200 visitors a month").
 
-### 5.3 Spaceport (6×6, 150,000 CR, upkeep 1,800, 300 MW, 550 jobs (250 Fab), prestige r20, unlock 30,000 residents, max 1)
+### 5.3 Spaceport (6×6, 150,000 CR, upkeep 1,800, 300 MW, 550 jobs (250 Fab), prestige r20, unlock 300,000 residents, max 1)
 
 **Placement:** like the airport, with the ✓ step; the pill note reads "Loud over {n} homes" or, when no homes are in reach, "Takes 4+ minutes to build". Cost is charged at placement. The spaceport is the late-game place to spend money for spectacle, prestige and income (owner decision: money is the reward).
 
@@ -1027,7 +1029,7 @@ Each extra can be cut on its own: its config table stays, its fields read zero, 
 
 *Why:* the owner wants the player to steer wealth with services. Parks, clinics and precincts already raise land value; schools are the one lever that is **only** about wealth, and the only way to make a clean $$$ Fab District, which in turn cuts smog. One building, no new system.
 
-- Building `academy` (§2.8), Civic tray, unlock 1,500.
+- Building `academy` (§2.8), Civic tray, unlock 15,000.
 - `ServiceEffect 'education'`: `FieldSystem.coverage` clears and fills only the fields in its hard-coded `EFFECTS` list (fields.ts), so **WP-1 adds `'education'` to that list**. Without it the Academy's coverage would be max-combined into `fields.education` and never cleared: after the Academy is bulldozed, loses power or goes offline (director outages hit service buildings), the values would stay until reload. WP-1 test: place an Academy, `recomputeAll`, then bulldoze it (and separately set it offline), `recomputeAll`, expect `fields.education` all zeros.
 - Education is **not** in land value; it feeds only the wealth score (res +0.10, com +0.08, ind +0.35).
 - It joins the Services overlay as a 7th swatch "Schools" (`EFFECT_RGB.education = [255, 208, 160]`). No separate overlay.
@@ -1067,7 +1069,7 @@ visitors = round(raw × mood)                         (monthly, computed daily b
 | Info, Demo | unchanged |
 | **Road** | becomes a **hybrid**: tool + tray (§7.2). Items: Street, Back Alley, Avenue, Highway |
 | Zone | unchanged |
-| **Power → Infra** | keeps the "Power" label and bolt icon until the first port unlocks (Seaport, 5,000 residents). From then the short label is "Infra" (wide screens "Power & Ports") with a new combined icon (a bolt over a crane hull), so in landscape, where labels are hidden, the icon still says "ports". Items: Solar Farm, Fusion Reactor, Seaport, Airport, Spaceport. The id stays `'power'`; coach step 3 still calls `setTool('solar')` directly |
+| **Power → Infra** | keeps the "Power" label and bolt icon until the first port unlocks (Seaport, 50,000 residents). From then the short label is "Infra" (wide screens "Power & Ports") with a new combined icon (a bolt over a crane hull), so in landscape, where labels are hidden, the icon still says "ports". Items: Solar Farm, Fusion Reactor, Seaport, Airport, Spaceport. The id stays `'power'`; coach step 3 still calls `setTool('solar')` directly |
 | Civic | adds the Academy (X1). Order by unlock: Plaza, Precinct, Clinic, Data Hub, Academy, Maglev, Memorial |
 | **Sky** | adds the Skyway after the Ribbon Rail: Stratablock, Skybridge, Ribbon Rail, Skyway, Spire, Arcology |
 | Deals | unchanged |
@@ -1091,7 +1093,7 @@ Leave road tools with the tool chip's ✕ or Info. Tapping a card selects that t
 
 **Landscape** (`max-height: 520px`): the Road tray is a compact single row about 64 px tall (icon, name and price per card, no meta line), so a phone at 844×390 keeps most of the map while dragging.
 
-Card content (name, live price, meta line; locked cards show "Reach 1,500 pop" with the progress bar the dock already draws for population locks). Phones hide `.cc-card-desc` below 640 px, so the meta line is the only explanation and must carry the key rule. Meta comes from `ROAD_KINDS[k].meta`, `SKYWAY.meta` and `BuildingDef.meta` (§2.8); the generic "size · jobs" meta applies only where none is given.
+Card content (name, live price, meta line; locked cards show "Reach 15,000 pop" with the progress bar the dock already draws for population locks). Phones hide `.cc-card-desc` below 640 px, so the meta line is the only explanation and must carry the key rule. Meta comes from `ROAD_KINDS[k].meta`, `SKYWAY.meta` and `BuildingDef.meta` (§2.8); the generic "size · jobs" meta applies only where none is given.
 
 | Tray | Card | Price label | Meta line |
 |---|---|---|---|
@@ -1589,7 +1591,7 @@ Inside Wave 1, WP-1 and WP-2 meet only through Step 0's frozen pieces (`PortView
 | skyloose | info | 180 d | "Advisor: a skyway that lands nowhere carries nothing. End it on a street or run it into a megastructure." |
 | noisehome | warn | 150 d (when avgNoise over Hab Blocks > 0.35) | "Advisor: noise from highways and runways is dragging down nearby Hab Blocks. Keep homes back, or add Plazas." |
 | roads (revised) | warn | 60 d | "Advisor: {n} zoned lots have no usable road. Streets reach 3 tiles, alleys 1, highways none." |
-| traffic (revised) | warn | 75 d | "Advisor: gridlock on the main drags. Widen them into Avenues{, or run a Highway with on-ramps}." (each clause only once unlocked; the Maglev clause stays as a fallback before 1,500 pop) |
+| traffic (revised) | warn | 75 d | "Advisor: gridlock on the main drags. Widen them into Avenues{, or run a Highway with on-ramps}." (each clause only once unlocked; the Maglev clause stays as a fallback before 15,000 pop) |
 | first $$ res | good | once | "Window boxes and working lifts: the first $$ Hab Blocks in {city}." |
 | first $$$ res | good | once | "Glass balconies, private lifts: the first $$$ Hab Blocks in {city}. Land value did that." |
 | first $$ com | good | once | "The noodle bars get real chairs. First $$ Market Strip." |
