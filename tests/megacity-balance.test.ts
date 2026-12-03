@@ -33,7 +33,7 @@ describe('D1 short form: MegaMayor under the PACING harness, 3×3, Brisk, seed 2
     expect(run.stallSec).toBeLessThanOrEqual(600);
   });
 
-  it('approval at Charter Night within 10 of the one-district mayor (restated from ±5: S9c measured −8 on Relaxed)', () => {
+  it('approval at Charter Night within 10 of the one-district mayor (restated from ±5: S9c measured −10 / −2 / −8 on Relaxed, −9 on Brisk, same seed)', () => {
     expect(alone.charterNight).not.toBeNull();
     expect(Math.abs(run.charterNight!.approval - alone.charterNight!.approval)).toBeLessThanOrEqual(10);
   });

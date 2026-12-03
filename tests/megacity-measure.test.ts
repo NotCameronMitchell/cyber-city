@@ -121,7 +121,8 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
   }, 3_600_000);
 
   it.skipIf(!want('D1s3'))('M2 D1 speed 3: MegaMayor, 3×3, Relaxed, speed 3, to Charter Night + 60 min (seed 2091)', async () => {
-    const { run } = playMega({ region: 3, seed: 2091, pace: 'relaxed', secPerDay: 1 / 16, afterEndingSec: 3600 });
+    // 16 days a second: the harness's default 144,000-day cap would end the run 9,000 s in, a few minutes past the ending.
+    const { run } = playMega({ region: 3, seed: 2091, pace: 'relaxed', secPerDay: 1 / 16, afterEndingSec: 3600, maxDays: 220_000 });
     await dump('D1s3-2091', run);
     console.log(`D1 speed 3\n${row('seed 2091', run)}\n${sizes([run]).join('\n')}`);
   }, 7_200_000);
@@ -136,10 +137,13 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
 
   it.skipIf(!want('D4'))('M2 D4: annexing off, 3×3, every pace: Charter Night and an ending; the one-district approval', async () => {
     const lines: string[] = [];
-    for (const pace of ['relaxed', 'normal', 'brisk'] as StoryPace[]) {
-      const { run } = playMega({ region: 3, seed: 2091, pace, annex: false, afterEndingSec: 600 });
-      await dump(`D4-${pace}`, run);
-      lines.push(`${pace}: ${row('no annex', run)} | grants waiting ${run.final.owned === 1 ? 'yes' : 'no'} | approval by year ${run.years.map((y) => y.approval.toFixed(0)).join(' ')}`);
+    // MEASURE_D4_SEEDS=7,31 (and MEASURE_D4_PACES) compare D1's other seeds with the one-district mayor on the same seed.
+    const seeds = (env.MEASURE_D4_SEEDS ?? '2091').split(',').map(Number);
+    const paces = (env.MEASURE_D4_PACES ?? 'relaxed,normal,brisk').split(',') as StoryPace[];
+    for (const seed of seeds) for (const pace of paces) {
+      const { run } = playMega({ region: 3, seed, pace, annex: false, afterEndingSec: 600 });
+      await dump(`D4-${pace}${seed === 2091 ? '' : `-${seed}`}`, run);
+      lines.push(`${pace}${seed === 2091 ? '' : ` seed ${seed}`}: ${row('no annex', run)} | grants waiting ${run.final.owned === 1 ? 'yes' : 'no'} | approval by year ${run.years.map((y) => y.approval.toFixed(0)).join(' ')}`);
     }
     console.log(`D4\n${lines.join('\n')}`);
   }, 3_600_000);
@@ -167,7 +171,8 @@ describe.skipIf(!MEASURE)('MEASURE: megacity (docs/MEGACITY.md §11.4)', () => {
     ironwork: { foundry: 4, spire: 2, hexworks: 1 },
     pearl: { pearlatrium: 1, spire: 2, glarewall: 6 },
     lowcrown: { tidemarket: 1, hullhouse: 1, roost: 1, kitemast: 1 },
-    ledger: { charterhall: 1, precinct: 8, clinic: 8 },
+    // 16 on top of the grid's own (≈ 24 precincts in all): on Brisk 8 read approval 62 at Charter Night, 12 read 63, 16 read 66.
+    ledger: { charterhall: 1, precinct: 16, clinic: 16 },
   };
   // A player after the Ledger also keeps taxes low for approval (65%+ is one of its claims; 8% is neutral, 9% the default).
   const TAX: Partial<Record<EndingId, number>> = { ledger: Number(env.MEASURE_LEDGER_TAX ?? 6) };

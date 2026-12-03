@@ -2478,13 +2478,14 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
 /**
  * Credits for the next district, after an ending only, by districts owned before buying (§3.8). Fixed numbers,
  * never scaled with funds, one rule for both regions: income grows about linearly with districts, so each purchase
- * costs about the same real time: 525,000 for the 8th district, 600,000 for the 9th, 1.8 M for the 25th.
- * Step 9 (MegaMayor under the PACING harness, Relaxed, speed 1): the median city's net income a month is 14k at 7
- * districts (3×3, seeds 2091 / 7 / 31: 14.4k / 13.9k / 13k; 5×5: 11k / 15k), 21.5k at 12, 37k at 18 and 48k at 24
- * (5×5, seeds 2091 and 7, buying and not), so a purchase costs 9.4 / 10.5 / 9.1 / 9.4 unpaused minutes of it (an
- * unpaused minute at speed 1 is 4 months): inside §11.3's 8–12 at every checked size (placeholder 360,000: 38–60 min).
+ * costs about the same real time: 490,000 for the 8th district, 560,000 for the 9th, 1.68 M for the 25th.
+ * Step 9 (MegaMayor under the PACING harness, Relaxed, speed 1, never buying, seeds 2091 / 7 / 31): the median city's
+ * net income is 53k an unpaused minute at 7 districts on 3×3 and 42k / 95k / 145k / 188k at 7 / 12 / 18 / 24 on 5×5
+ * (an unpaused minute at speed 1 is 4 months), so a purchase costs 9.3 min on 3×3 and 11.6 / 8.8 / 8.7 / 8.9 min on
+ * 5×5: inside §11.3's 8–12 at every checked size, which holds for a step of 64,500–72,000 (75,000 read 12.4 at 7 on
+ * 5×5; the placeholder 360,000 read 38–60 min).
  */
-export const DISTRICT_PRICE_STEP = 75_000;
+export const DISTRICT_PRICE_STEP = 70_000;
 export const districtPrice = (owned: number): number => DISTRICT_PRICE_STEP * owned;
 
 /**

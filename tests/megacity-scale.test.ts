@@ -587,9 +587,9 @@ describe('S2: the ScriptedMayor against its pinned v3 run (§11.3)', () => {
   // read on the mean of the three pinned seeds (population every year, funds once the build-out
   // is done, years 5–8, when the treasury is no longer spent to the bone), and each single run
   // stays inside the dice noise.
-  // OPEN (docs/MEGACITY.md §11.6): this is a relaxed reading of S2 (the mean of the seeds, single runs ≥ 0.85), not
-  // §11.3's per-run band. The owner or Step 9 restates S2 or tunes the density table.
-  it('three pinned seeds, 8 years (relaxed reading, §11.6: open): mean population ×10 within −5% / +25% every year; mean funds from year 5', () => {
+  // S2 as restated by Step 9 (docs/MEGACITY.md §11.6, "Step 9, balance"): the mean of the seeds, single runs ≥ 0.85,
+  // not §11.3's per-run band; the density table stays.
+  it('three pinned seeds, 8 years (S2 as restated, §11.6): mean population ×10 within −5% / +25% every year; mean funds from year 5', () => {
     const pop: number[][] = [];
     const funds: number[][] = [];
     for (const seed of PINNED) {
@@ -668,9 +668,9 @@ describe('S4: the density pass (§4.1, §4.2, §11.3)', () => {
   // with the density pass undone (unitsOnly): the plain district (homes mostly reach L2: land
   // value ≈ 0.36) and a downtown (+0.3 land value everywhere: homes reach L3, the balanced L3
   // city of §4.1). MEASURE=1 runs seeds 2091, 7 and 31 and prints the tables.
-  // OPEN (docs/MEGACITY.md §11.6): a relaxed reading of S4 (land use downtown only, unemployment ≤ 14%, downtown traffic
-  // ≤ +0.08), not §11.3's numbers. The owner or Step 9 restates S4 or tunes the density table / the per-level trip factor.
-  it('demand-led mayor, one district, 12 years (relaxed reading, §11.6: open): land use, traffic, residents and the Balance of Power', () => {
+  // S4 as restated by Step 9 (docs/MEGACITY.md §11.6, "Step 9, balance"): land use downtown only, unemployment ≤ 14%,
+  // downtown traffic ≤ +0.08, not §11.3's numbers; no per-level trip factor, the density table stays.
+  it('demand-led mayor, one district, 12 years (S4 as restated, §11.6): land use, traffic, residents and the Balance of Power', () => {
     const seed = 2091;
     const plain = demandLedRun(seed);
     const plain0 = unitsOnly(() => demandLedRun(seed));
