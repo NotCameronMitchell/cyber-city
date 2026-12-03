@@ -3551,6 +3551,10 @@ body {
   .cc-dock.has-tray .cc-coach {
     display: none;
   }
+  /* A milestone or moment banner (z 9, under the dock) fills the middle: the coach steps aside while it shows (carry 29). */
+  .has-banner .cc-dock .cc-coach {
+    visibility: hidden;
+  }
   .cc-tb-ico .cc-i {
     width: 22px;
     height: 22px;

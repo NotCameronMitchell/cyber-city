@@ -531,6 +531,11 @@ export class MilestoneBanner {
     );
   }
 
+  /** A milestone or moment is on screen (not queued, not parked behind a surface). */
+  get isShowing(): boolean {
+    return this.showing;
+  }
+
   show(m: { pop: number; title: string }): void {
     this.enqueue({ kind: 'milestone', pop: m.pop, title: m.title });
   }

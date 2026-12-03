@@ -990,6 +990,8 @@ export class UI {
     this.inspect.update(dt);
     this.story.update(dt);
     this.banner.update();
+    // carry 29: on a short landscape phone the coach card covers the banner's middle; it steps aside while one shows (CSS).
+    setClass(this.root, 'has-banner', this.banner.isShowing);
     this.toasts.flush();
     this.clearDialog();
     this.tips.update(dt);

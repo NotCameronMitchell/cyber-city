@@ -5,6 +5,7 @@
 // - carry 50: the FPS readout prints the life items' ms when the renderer is wired (main.ts).
 // - carry 51: Renderer.dropCaches lets go of the ground chunks, the atlas and the parcel cache before a big world swap.
 // - carry 20: the canvas mock has createImageData; lower detail's atlas budget reads LOW_DETAIL.atlasMaxMB.
+// - carry 29: on a short landscape phone the coach card steps aside while a milestone or moment banner shows.
 //
 // The read-from hint (carry 53) is checked with the other side-panel rules in tests/desktop-ui.test.ts.
 
@@ -14,11 +15,12 @@ import { Game } from '../src/game/game';
 import { Camera } from '../src/render/camera';
 import { atlasBudgetBytes } from '../src/render/districts';
 import { Renderer } from '../src/render/renderer';
-import { fpsLine, toastShift } from '../src/ui/feedback';
+import { fpsLine, MilestoneBanner, toastShift } from '../src/ui/feedback';
 import { mouseOnDesk, swipeDown } from '../src/ui/story/gesture';
 import { installCanvasMock, mockContext, mockStats } from './canvas-mock';
 
 const SRC = import.meta.glob('../src/ui/story/{comms,sheet,storyCard}.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const UI_TS = import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 // ── carry 52: the swipe on the desktop layout ───────────────────────────────
 
@@ -186,5 +188,79 @@ describe('carry 20: the canvas mock and the lower-detail atlas budget', () => {
     expect(atlasBudgetBytes('pc', true)).toBe(Math.min(8, LOW_DETAIL.atlasMaxMB) * MB);
     expect(atlasBudgetBytes('handheld')).toBe(4 * MB);
     expect(atlasBudgetBytes('pc')).toBe(8 * MB);
+  });
+});
+
+// ── carry 29: the coach card and the banner in landscape ────────────────────
+
+/** Just enough of an element for MilestoneBanner (Node has no DOM). */
+function bannerEl(): Record<string, unknown> {
+  const classes = new Set<string>();
+  return {
+    className: '',
+    innerHTML: '',
+    textContent: '',
+    hidden: false,
+    offsetWidth: 0,
+    dataset: {},
+    classList: {
+      add: (c: string) => classes.add(c),
+      remove: (...c: string[]) => c.forEach((x) => classes.delete(x)),
+      contains: (c: string) => classes.has(c),
+    },
+    setAttribute(k: string) {
+      if (k === 'hidden') (this as { hidden: boolean }).hidden = true;
+    },
+    append() {},
+    insertAdjacentHTML() {},
+  };
+}
+
+describe('carry 29: the coach card steps aside while a banner shows on a short landscape phone', () => {
+  it('MilestoneBanner.isShowing: on while a banner is up, off while it waits behind a surface and once it ends', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', { createElement: () => bannerEl() });
+    vi.stubGlobal('window', {
+      addEventListener() {},
+      setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
+      clearTimeout: (t: number) => clearTimeout(t),
+    });
+    try {
+      const b = new MilestoneBanner();
+      let held = false;
+      b.held = () => held;
+      expect(b.isShowing).toBe(false);
+      b.showMoment({ id: 'region', title: 'DISTRICT ANNEXED · REACH', sub: 'Roads 30% cheaper' });
+      expect(b.isShowing).toBe(true);
+      held = true; // a story card opens over it: parked, not showing
+      b.update();
+      expect(b.isShowing).toBe(false);
+      held = false;
+      b.update();
+      expect(b.isShowing).toBe(true);
+      vi.advanceTimersByTime(4700);
+      expect(b.isShowing).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('the UI marks its root while a banner shows, and only the short-landscape layout hides the coach for it', async () => {
+    const ts = Object.values(UI_TS)[0];
+    // A raw CSS import reads empty under the test runner: read the file itself.
+    const fsName = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(p: URL, enc: string): string };
+    const css = fs.readFileSync(new URL('../src/ui/ui.css', import.meta.url), 'utf8');
+    expect(ts).toMatch(/setClass\(this\.root, 'has-banner', this\.banner\.isShowing\)/);
+    const rule = '.has-banner .cc-dock .cc-coach';
+    expect(css.split(rule).length - 1).toBe(1);
+    const at = css.indexOf(rule);
+    // Inside exactly one block, and that block is the short-landscape media query (portrait and PC keep the coach).
+    const before = css.slice(0, at).replace(/\/\*[\s\S]*?\*\//g, '');
+    expect((before.match(/{/g) ?? []).length - (before.match(/}/g) ?? []).length).toBe(1);
+    const media = before.slice(before.lastIndexOf('@media'));
+    expect(media.slice(0, media.indexOf('{')).trim()).toBe('@media (orientation: landscape) and (max-height: 520px)');
+    expect(css.slice(at, css.indexOf('}', at))).toMatch(/visibility: hidden/);
   });
 });
