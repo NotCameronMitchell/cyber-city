@@ -606,7 +606,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     jobs: 150,
     unlockPop: 15000, // or the Shoals, the Sunk or Reedmere owned (WP-2)
     color: '#5fd0ff',
-    hidden: true,
+    hidden: false,
   },
   pumphouse: {
     type: 'pumphouse',
@@ -646,7 +646,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     jobs: 20,
     unlockPop: 15000,
     color: '#6dff9e',
-    hidden: true,
+    hidden: false,
   },
   medtower: {
     type: 'medtower',
@@ -667,6 +667,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     unlockPop: 120000,
     color: '#ff5f7a',
     tall: true,
+    height: 172, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 160,
     hidden: false,
   },
   reclaim: {
@@ -688,7 +690,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     jobsInd: 400,
     unlockPop: 50000, // or Kessel Flats owned (WP-2)
     color: '#9be86a',
-    hidden: true,
+    hidden: false,
   },
   metro: {
     type: 'metro',
@@ -728,7 +730,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     jobs: 120,
     unlockPop: 15000,
     color: '#ffb35c',
-    hidden: true,
+    hidden: false,
   },
   tidal: {
     type: 'tidal',
@@ -748,6 +750,9 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     unlockPop: 0, // the Shoals, the Sunk or Reedmere owned (WP-2)
     color: '#4fe0ff',
     site: 'water',
+    // Optional (§12 "Order and what can be dropped"): stays hidden. World.addBuilding (frozen) refuses water
+    // footprints, so a water site would also need power, sea and boat fields, berths and bulldoze-to-water work.
+    // While hidden it is in no tray, and no goal, perk, tip or card names it (Step 9).
     hidden: true,
   },
   geothermal: {
@@ -788,7 +793,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     jobs: 600,
     unlockPop: 300000,
     color: '#a98bff',
-    hidden: true,
+    hidden: false,
   },
   charterhall: {
     type: 'charterhall',
@@ -833,6 +838,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#ff7b2e',
     gate: { faction: 'basalt', tier: 'allied' }, // or patron Basalt and 300,000 residents (WP-2)
     tall: true,
+    height: 233, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 190,
     maxCount: 1,
     hidden: false,
   },
@@ -856,6 +863,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#ffc6f1',
     gate: { faction: 'nacre', tier: 'allied' }, // or patron Nacre and 300,000 residents (WP-2)
     tall: true,
+    height: 211, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 180,
     maxCount: 1,
     hidden: false,
   },
@@ -900,6 +909,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#c9a2ff',
     gate: { faction: 'kites', tier: 'allied' },
     tall: true,
+    height: 291, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 194,
     maxCount: 1,
     hidden: false,
   },
@@ -985,6 +996,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#9fe8ff',
     gate: { lobby: 5 },
     tall: true,
+    height: 251, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 200,
     maxCount: 1,
     hidden: false,
   },
@@ -1031,6 +1044,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#ff9a3d',
     gate: { ending: 'ironwork' },
     tall: true,
+    height: 162, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 150,
     maxCount: 1,
     hidden: false,
   },
@@ -1053,6 +1068,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#ffd6f4',
     gate: { ending: 'pearl' },
     tall: true,
+    height: 197, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 150,
     maxCount: 1,
     hidden: false,
   },
@@ -1097,6 +1114,8 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     color: '#dfe9ff',
     gate: { ending: 'ledger' },
     tall: true,
+    height: 214, // the drawn top (WP-4's measured art), for the skybridge rule (heights.ts)
+    roof: 175,
     maxCount: 1,
     hidden: false,
   },
@@ -1651,11 +1670,11 @@ export const CROWNS: Record<CrownId, CrownDef> = {
 /** Skybridges (§4.3). */
 export const SKYBRIDGE = {
   base: 1200,
-  perTile: 300,
+  perTile: 250,
   upkeepBase: 15,
   upkeepPerTile: 3,
-  minGap: 2,
-  maxGap: 8,
+  minGap: 1,
+  maxGap: 10,
   maxPerAnchor: 2,
   lv: 0.05,
   lvRadius: 3,
@@ -1666,8 +1685,8 @@ export const SKYBRIDGE = {
   clusterCap: 0.06,
   /** Kites affinity bonus within spanRadius of a span. */
   kitesAffinity: 0.2,
-  // ── Skybridges v2 (MEGACITY §5.3, §5.7). perTile 250, minGap 1 and maxGap 10 come with WP-2's v2 rule;
-  //    until then today's values above stay, so today's rule and prices are unchanged. ──
+  // ── Skybridges v2 (MEGACITY §5.3, §5.7). Step 9 moved the v2 perTile 250 and gaps (1 to 10 tiles) into the
+  //    numbers above, which the tooltip and the tool card read; `v2` below repeats them for vertical.ts. ──
   maxPerParcel: 3,
   maxPerBuilding: 4,
   maxPerMast: 6,
@@ -1677,7 +1696,7 @@ export const SKYBRIDGE = {
   crossGap: 20,
   walkerShare: 0.2,
   lobby: { min: 3, tripMul: 0.75, lvPer: 0.02, lvCap: 0.08, lvRadius: 2, visitorsPer: 1000, visitorsCap: 6000, cityCap: 30000, halo: 5 },
-  /** The v2 numbers WP-2 switches to with the height rule (§5.3). */
+  /** The v2 numbers (§5.3), the same as the ones above (vertical.ts SKY_V2 reads them here). */
   v2: { perTile: 250, minGap: 1, maxGap: 10 },
 } as const;
 
@@ -2139,7 +2158,7 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
     water: [0.45, 0.6],
     fog: 0.25,
     style: 'shoals',
-    neighbourhoods: ['Pelican Key', 'Gull Reef', 'Pearl Spit', 'Low Key', 'Shell Bar', 'Ferry Row', 'Sandbar', 'Tide Key', 'Kelp Wharf', 'Glass Key', 'Tern Point', 'Salt Row'],
+    neighbourhoods: ['Pelican Key', 'Gull Reef', 'Pearl Spit', 'Low Key', 'Conch Bar', 'Ferry Row', 'Sandbar', 'Tide Key', 'Kelp Wharf', 'Glass Key', 'Tern Point', 'Salt Row'],
     goals: [
       { id: 'shoals.islands', label: 'Bridge 3 islands to the city', reward: 20000 },
       { id: 'shoals.beacon', label: 'Light the Harbour Beacon', reward: 10000, needs: 'beacon', once: true },
@@ -2301,12 +2320,12 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
     color: '#9fd86b',
     lobby: ['board'],
     quote: { board: 'Minutes: the marsh filters more smog than four plazas. The Board would like to keep it.' },
-    perks: ['Unbuilt reeds act as free parks', 'Tidal Turbine sites'],
+    perks: ['Unbuilt reeds act as free parks', 'Pump House sites'],
     hazards: ['Floodplain: level 2 at most without Floodwatch'],
     water: [0.25, 0.4],
     fog: 0.6,
     style: 'reedmere',
-    neighbourhoods: ['Reedmere', 'Heron Flats', 'Wickfen', 'Sedge Row', 'Mere End', 'Willowcut', 'Fenlight', 'Eelbrook', 'Marsh End', 'Rushmoor', 'Cattail', 'Mudbank'],
+    neighbourhoods: ['Mere Hollow', 'Heron Flats', 'Wickfen', 'Sedge Row', 'Mere End', 'Willowcut', 'Fenlight', 'Eelbrook', 'Marsh End', 'Rushmoor', 'Cattail', 'Mudbank'],
     goals: [
       { id: 'reedmere.wild', label: '300 wild reed lots at 100,000 residents', reward: 25000 },
       { id: 'reedmere.floodwatch', label: 'A Floodwatch Station in the marsh', reward: 10000, needs: 'floodwatch' },
@@ -2327,7 +2346,7 @@ export const DISTRICTS: Record<DistrictKind, DistrictDef> = {
         tagline: 'A wide marsh where the river ends.',
         terrain: 'mouth',
         accent: '#b8a878',
-        goal: { id: 'reedmere.v2', label: 'A Tidal Turbine at the river mouth', reward: VARIANT_GOAL, needs: 'tidal' },
+        goal: { id: 'reedmere.v2', label: 'A Pump House at the river mouth', reward: VARIANT_GOAL, needs: 'pumphouse' },
       },
     ],
   },

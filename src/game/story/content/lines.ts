@@ -33,7 +33,7 @@ export const SYSTEM_LINES = {
   stageComplete: { text: '{stage} complete in {district}. The skyline steps up.', kind: 'good' },
   ribbonLive: { text: 'Ribbon live: {n} stations joined by light.', kind: 'good' },
   ribbonDead: { text: 'Ribbon line dark near {district}. It needs 2 powered stations.', kind: 'warn' },
-  skybridgeSealed: { text: 'Skybridge sealed: an anchor dropped below the skyline.', kind: 'warn' },
+  skybridgeSealed: { text: 'Skybridge dark: an anchor dropped below the skyline.', kind: 'warn' },
   basaltPulse: { text: 'Basalt "maintenance" takes a {plant} offline for 20 days.', kind: 'bad' },
   undertowPulse: { text: 'Divers cut the feed to a {building} in {district}.', kind: 'bad' },
   nacrePulse: { text: 'Nacre screens run a soft smear on city hall. Approval dips.', kind: 'bad' },

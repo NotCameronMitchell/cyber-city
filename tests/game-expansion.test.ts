@@ -543,7 +543,7 @@ describe('inspect (§7.4)', () => {
       ['Docks', '0'],
     ]);
     expect(info.notes).toEqual([{ text: 'Lands nowhere: add a ramp or dock', tone: 'warn' }]);
-    expect(fits(g, 32, 30).notes).toEqual([{ text: 'Skyway overhead: tap the deck' }]);
+    expect(fits(g, 32, 30).notes).toEqual([{ text: 'Skyway overhead: tap the skyway' }]);
     // A closed ramp says why.
     w.setRoad(40, 40);
     use(g, 'skyway', { x: 40, y: 40 }, { x: 40, y: 36 });

@@ -250,7 +250,7 @@ function achieve(w: World, s: SlotId, g: DistrictGoal): void {
     case 'reedmere.v1':
       return place(w, s, 'metro', 1);
     case 'reedmere.v2':
-      return place(w, s, 'tidal', 1, 'water');
+      return place(w, s, 'pumphouse', 1, 'shore');
     case 'flats.v1':
       return develop(w, s, ZoneType.Industrial, 1, () => census().developed[ZoneType.Industrial] >= 200);
     case 'flats.v2':
@@ -311,9 +311,6 @@ describe.each(REGIONS)('%i×%i: D6, every goal is reachable in its district and 
       for (const s of w.districts.owned) {
         if (w.districts.kinds[s] === 'shore') continue;
         for (const g of goalsOf(w, s)) {
-          // The Tidal Turbine (optional, still hidden) can't stand yet: World.addBuilding refuses water footprints
-          // (frozen world.ts; WP-2's report hands it to Step 9), so its variant goal is skipped here.
-          if (g.needs === 'tidal') continue;
           expect(goalVisible(w, g), g.id).toBe(true);
           achieve(w, s, g);
           expect(goalMet(w, s, g.id), `${g.id} in slot ${s} (${w.districts.kinds[s]} v${w.variantOf(s)})`).toBe(true);
@@ -356,11 +353,20 @@ describe('the late pay rule and visibility (§3.7)', () => {
     const w = region(3, 31);
     const flats = w.districts.kinds.indexOf('flats');
     const g = goalsOf(w, flats).find((x) => x.id === 'flats.reclaim')!;
-    expect(BUILDINGS.reclaim.hidden).toBe(true);
-    expect(goalVisible(w, g)).toBe(false);
-    shownAll(() => place(w, flats, 'reclaim', 1));
-    expect(goalMet(w, flats, 'flats.reclaim')).toBe(true);
-    expect(checkDistrictGoals(w)).not.toContain(`flats.reclaim@${flats}`);
+    // Step 9 shows the Reclaim Works; hide it here to read the rule (an optional type dropped by §12 hides like this).
+    const def = BUILDINGS.reclaim as { hidden?: boolean };
+    const was = def.hidden;
+    def.hidden = true;
+    try {
+      expect(goalVisible(w, g)).toBe(false);
+      def.hidden = false;
+      shownAll(() => place(w, flats, 'reclaim', 1));
+      def.hidden = true;
+      expect(goalMet(w, flats, 'flats.reclaim')).toBe(true);
+      expect(checkDistrictGoals(w)).not.toContain(`flats.reclaim@${flats}`);
+    } finally {
+      def.hidden = was;
+    }
   });
 
   it('every check reads only its own district: two Shoals districts complete their residents goal apart', () => {

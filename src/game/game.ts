@@ -9,6 +9,7 @@ import {
   frameStatus,
   planAction,
   raiseStage,
+  ruinRestored,
   skywayNetwork,
   stageStatus,
   type PlanOpts,
@@ -581,6 +582,9 @@ export class Game {
     // Megacity (§3.3): the district daily hook (Pump Houses, king tides, the district part, goals on the month tick),
     // as steps of unit C1 (no step over SLICE.unitMaxNodeMs).
     sim.districtUnit = districtDayUnit;
+    // A ruin the sim recovers goes through the actions rule (§3.7): its pay shares the monthly cap with the player's own
+    // restores (the sim alone keeps a cap of its own).
+    sim.ruinRestored = ruinRestored;
     sim.clock = () => this.msClock();
     this.sim = sim;
     this.storyResumeSpeed = null;
@@ -2556,7 +2560,7 @@ export class Game {
       const ruble = t.ground === Ground.Rubble;
       info = { title: ruble ? 'Rubble lot' : 'Open ground', subtitle: 'Unclaimed lot, ready to build.', color: '#6b6f8f', rows };
     }
-    if (w.sky[i] !== 0) notes.push({ text: 'Skyway overhead: tap the deck' });
+    if (w.sky[i] !== 0) notes.push({ text: 'Skyway overhead: tap the skyway' });
     this.storyRows(x, y, info.rows);
     for (const text of plaquesAt(w, x, y)) notes.push({ text }); // MEGACITY §9.3: the marks' plaques
     if (notes.length) info.notes = notes;

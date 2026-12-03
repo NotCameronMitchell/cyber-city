@@ -20,7 +20,8 @@ import { applyAction } from '../../src/game/actions';
 import { GALLERY_KEY, STORY_PACE, STORY_PACING } from '../../src/game/config';
 import type { Game } from '../../src/game/game';
 import { Rng } from '../../src/game/rng';
-import { readGallery } from '../../src/game/story/director';
+import { WHISPER_REPEAT_MOVE, lastWhisper, readGallery } from '../../src/game/story/director';
+import { whisperBand } from '../../src/game/story/effects';
 import { isRetired, standing } from '../../src/game/story/factions';
 import * as turf from '../../src/game/story/turf';
 import { storyContent } from '../../src/game/story/conditions';
@@ -568,6 +569,34 @@ describe('director systems', () => {
     expect(openId(g)).toBe('sys.revealed');
     expect(st.revealed).toBe(true); // onShow
     expect(g.story.view().trace).toMatchObject({ value: 100, revealed: true });
+  });
+
+  it('a still city hears no whisper, and a whisper never comes straight back while its faction stays put (Step 9, carry 45)', () => {
+    const g = headlessGame(83);
+    const w = g.world;
+    const st = w.story;
+    st.unlocks.push('factions', 'comms');
+    st.chapter = 2;
+    st.phase = 'waiting';
+    st.waitingSince = 0;
+    st.favor.kites = 40;
+    days(g, 60);
+    expect(st.log.filter((e) => e.card.startsWith('wh:')).map((e) => e.card)).toEqual(['wh:kites:warm']);
+    // Standings held still (as after an ending): six more whisper slots, and the same line never repeats.
+    const hold = { ...st.favor };
+    for (let k = 0; k < 6; k++) {
+      Object.assign(st.favor, hold);
+      days(g, 60);
+    }
+    const whispers = st.log.filter((e) => e.card.startsWith('wh:')).map((e) => e.card);
+    for (let k = 1; k < whispers.length; k++) expect(whispers[k], `whisper ${k}`).not.toBe(whispers[k - 1]);
+    expect(whispers.length).toBeLessThan(4);
+    // A faction that moves far enough may speak again in the same band.
+    st.favor.kites = Math.min(100, st.favor.kites + WHISPER_REPEAT_MOVE + 15); // past the monthly drift
+    const before = whispers.length;
+    days(g, 60);
+    expect(lastWhisper(st.log)).toBe(`wh:kites:${whisperBand(standing(w, 'kites'))}`);
+    expect(st.log.filter((e) => e.card.startsWith('wh:')).length).toBe(before + 1);
   });
 
   it('whispers every 60 d and MOTH notes every 45 d go to the ticker (and whispers to COMMS)', () => {

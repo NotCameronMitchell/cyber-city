@@ -332,7 +332,8 @@ export function goalMet(world: World, slot: SlotId, id: string): boolean {
     case 'reedmere.v1':
       return countIn(world, slot, 'metro') >= 1;
     case 'reedmere.v2':
-      return countIn(world, slot, 'tidal') >= 1;
+      // Bittern Marsh: a Pump House at the river mouth (Step 9: the optional Tidal Turbine stays hidden, §12).
+      return countIn(world, slot, 'pumphouse') >= 1;
     case 'flats.v1':
       return c().developed[ZoneType.Industrial] >= 200;
     case 'flats.v2':

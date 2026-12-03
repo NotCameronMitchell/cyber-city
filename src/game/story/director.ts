@@ -254,6 +254,15 @@ const BAILOUT_CARD = 'sys.bailout';
 const MARKS_THROTTLE_SEC = 2;
 /** The ending each ending landmark belongs to (§9.2). */
 const LANDMARK_ENDING: Partial<Record<BuildingType, EndingId>> = { gantry: 'ironwork', glasssmile: 'pearl', breadpier: 'lowcrown', recordtower: 'ledger', stillsquare: 'quiet' };
+/** A whisper's line may come straight back only when its faction's standing moved at least this much (Step 9). */
+export const WHISPER_REPEAT_MOVE = 5;
+
+/** The card id ('wh:<faction>:<band>') of the most recent whisper in the story log, or null. */
+export function lastWhisper(log: readonly { card: string }[]): string | null {
+  for (let k = log.length - 1; k >= 0; k--) if (log[k].card.startsWith('wh:')) return log[k].card;
+  return null;
+}
+
 /** Bread Pier's stalls (§9.2): an untaxed monthly line while the Low Crown is current. */
 const PIER_STALLS = { label: 'Pier stalls', perMonth: 900 } as const;
 /** The Quiet Hand's Nudge cooldown with the Still Square standing under it (§9.2), against STORY_PACING.nudgeEvery. */
@@ -1702,15 +1711,19 @@ export class StoryDirector implements EffectHost {
     const st = w.story;
     const awake = st.chapter > 1 || st.phase !== 'waiting';
     if (!awake) return;
-    // Whispers every 60 d: the visible faction whose standing moved most since the last one.
+    // Whispers every 60 d: the visible faction whose standing moved most since the last one. Nothing moved, nothing
+    // to whisper; and the last whisper's line never comes straight back unless its faction moved by WHISPER_REPEAT_MOVE
+    // (Step 9: a still city after an ending heard the same Sallow line every two months).
     if (w.tick - st.lastWhisperTick >= P.whisperEvery && isUnlocked(w, 'comms')) {
       st.lastWhisperTick = w.tick;
       let best: FactionId | null = null;
-      let move = -1;
+      let move = 0;
       const now = standings(w);
+      const last = lastWhisper(st.log);
       for (const f of FACTION_IDS) {
         if (!isActive(w, f) || !this.idx.whispers[f]) continue;
         const d = Math.abs(now[f] - (st.whisperSnap[f] ?? 0));
+        if (last === `wh:${f}:${whisperBand(now[f])}` && d < WHISPER_REPEAT_MOVE) continue;
         if (d > move) {
           move = d;
           best = f;

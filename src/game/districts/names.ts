@@ -70,12 +70,12 @@ export const VARIANT_NEIGHBOURHOODS: Partial<Record<DistrictKind, readonly (read
 };
 
 /**
- * Names in a kind's own list (config, Step 0b's copy of §3.7) that may not show on screen, with the name shown instead
- * (same slot in the list, so every tile keeps its place): "Shell" is banned as a whole word (STORY.md §1.4), and
- * "Reedmere" is Reedmere Marsh's own short name (§3.7: no neighbourhood holds a district's name, or inspect would read
- * "District: Reedmere · Neighbourhood: Reedmere"). Step 9 may write the replacements into config and drop the rows.
+ * Names in a kind's own list (config) that may not show on screen, with the name shown instead (same slot in the list,
+ * so every tile keeps its place). Empty since Step 9 wrote 'Conch Bar' ("Shell" is banned as a whole word, STORY.md
+ * §1.4) and 'Mere Hollow' (no neighbourhood holds its district's name, §3.7) into config. The content lint keeps it
+ * honest: every row must point at a name config still holds.
  */
-export const RENAMED_NEIGHBOURHOODS: Readonly<Record<string, string>> = { 'Shell Bar': 'Conch Bar', Reedmere: 'Mere Hollow' };
+export const RENAMED_NEIGHBOURHOODS: Readonly<Record<string, string>> = {};
 
 const ownLists = new Map<DistrictKind, readonly string[]>();
 

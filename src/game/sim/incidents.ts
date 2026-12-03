@@ -121,7 +121,9 @@ export class IncidentSystem {
       world.addNews(pickLine(rng, EVENT_COPY.gridHackFoiled, vars), 'good');
       return;
     }
-    const days = rng.int(10, 25);
+    // A Floodwatch Station in range (resilience > 0, MEGACITY §6.3) halves the outage; the roll is the same either way.
+    const roll = rng.int(10, 25);
+    const days = world.fields.resilience[cy * N + cx] > 0 ? Math.ceil(roll / 2) : roll;
     plant.offline = days;
     world.addNews(pickLine(rng, EVENT_COPY.gridHack, { ...vars, days }), 'bad');
     world.events.emit('sfx', 'alert');

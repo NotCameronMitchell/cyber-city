@@ -487,18 +487,22 @@ describe('advisor (§7.1, §7.6, Appendix B)', () => {
     ]);
     expect(at(7000)).toEqual([`Unlocked: ${BUILDINGS.reactor.name} (Power). ${BUILDINGS.reactor.desc}`]);
     expect(at(13000)).toEqual([`Unlocked: Back Alley (Road). ${ROAD_KINDS[L].desc}`, `Unlocked: ${BUILDINGS.datahub.name} (Civic). ${BUILDINGS.datahub.desc}`]);
-    expect(at(16000)).toEqual([`Unlocked: Avenue (Road). ${ROAD_KINDS[A].desc}`, `Unlocked: Academy (Civic). ${BUILDINGS.academy.desc}`]);
+    // Step 9 shows the Floodwatch Station, the Canopy Park and the Market Hall (15,000, §6.3).
+    const civic = (t: keyof typeof BUILDINGS) => `Unlocked: ${BUILDINGS[t].name} (Civic). ${BUILDINGS[t].desc}`;
+    expect(at(16000)).toEqual([`Unlocked: Avenue (Road). ${ROAD_KINDS[A].desc}`, civic('academy'), civic('floodwatch'), civic('canopypark'), civic('markethall')]);
     const at5k = at(52000);
     expect(at5k[0]).toBe(`Unlocked: Highway (Road). ${ROAD_KINDS[H].desc}`); // road kinds first
     expect(at5k).toContain(`Unlocked: ${BUILDINGS.maglev.name} (Civic). ${BUILDINGS.maglev.desc}`);
     expect(at5k).toContain(`Unlocked: Seaport (Infra). ${BUILDINGS.seaport.desc}`);
+    expect(at5k).toContain(civic('reclaim')); // the Reclaim Works at 50,000 (Step 9 shows it)
     expect(at5k).toContain(`Unlocked: ${BUILDINGS.spire.name} (Sky). ${BUILDINGS.spire.desc}`);
     expect(at5k.some((t) => t.includes('On-ramp'))).toBe(false); // ramps come with the highway
     const at12k = at(125_000);
     expect(at12k).toContain(`Unlocked: Skyway (Sky). ${SKYWAY.desc}`);
     expect(at12k).toContain(`Unlocked: Airport (Infra). ${BUILDINGS.airport.desc}`);
     // The Arc Arena (300,000) is in the Sky tray since w4fix unhid it (MEGACITY §6.3; lm.arena can come).
-    expect(at(310_000)).toEqual([`Unlocked: Spaceport (Infra). ${BUILDINGS.spaceport.desc}`, `Unlocked: ${BUILDINGS.arena.name} (Sky). ${BUILDINGS.arena.desc}`]);
+    // The Data Vault (300,000) is in the Civic tray since Step 9 showed it.
+    expect(at(310_000)).toEqual([`Unlocked: Spaceport (Infra). ${BUILDINGS.spaceport.desc}`, civic('datavault'), `Unlocked: ${BUILDINGS.arena.name} (Sky). ${BUILDINGS.arena.desc}`]);
     expect(at(400_000)).toEqual([]);
   });
 

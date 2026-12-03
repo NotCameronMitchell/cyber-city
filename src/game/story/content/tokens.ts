@@ -22,9 +22,9 @@ export const NOTE_TOKEN_MAX = { lit: 5, dark: 5, pop: 10, crime: 3, district: 15
 /**
  * System-line variables (§7.10): `{gang}` ≤ 15 ('the Glass Kites'), `{stage}` a stage or
  * crown name ('Kite Nest Crown'), `{n}` stations, `{plant}` / `{building}` building names,
- * `{faction}` faction names.
+ * `{faction}` faction names. A building name is at most 18 ('Floodwatch Station', shown since Step 9).
  */
-export const LINE_TOKEN_MAX = { district: 15, gang: 15, stage: 15, n: 3, plant: 17, building: 17, faction: 19 } as const;
+export const LINE_TOKEN_MAX = { district: 15, gang: 15, stage: 15, n: 3, plant: 18, building: 18, faction: 19 } as const;
 
 /** Hard copy limits (§0, §2.6, §7.9, §7.10). */
 export const COPY_LIMITS = {
