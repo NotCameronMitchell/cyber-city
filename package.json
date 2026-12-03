@@ -10,7 +10,8 @@
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build:artifact": "npm run build:single && node scripts/artifact.mjs"
+    "build:artifact": "npm run build:single && node scripts/artifact.mjs",
+    "check:browser": "node scripts/browser/run.cjs"
   },
   "devDependencies": {
     "typescript": "5.8.3",

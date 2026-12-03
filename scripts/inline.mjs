@@ -9,15 +9,18 @@
 // The service-worker registration in the bundle stays: it only runs on
 // https/localhost top-level pages, so it is a no-op for the single file.
 //
-// Usage: vite build && node scripts/inline.mjs
+// Usage: vite build && node scripts/inline.mjs [distDir] [outFile]
+//   (defaults dist/ and dist-single/index.html; scripts/browser/run.cjs passes its own build and output)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const dist = join(root, 'dist');
-const outDir = join(root, 'dist-single');
+const [distArg, outArg] = process.argv.slice(2);
+const dist = distArg ? resolve(distArg) : join(root, 'dist');
+const outFile = outArg ? resolve(outArg) : join(root, 'dist-single', 'index.html');
+const outDir = dirname(outFile);
 const htmlPath = join(dist, 'index.html');
 
 if (!existsSync(htmlPath)) {
@@ -90,7 +93,7 @@ if (leftovers.length) {
 }
 
 mkdirSync(outDir, { recursive: true });
-const outPath = join(outDir, 'index.html');
+const outPath = outFile;
 writeFileSync(outPath, html);
 const kb = (Buffer.byteLength(html) / 1024).toFixed(1);
-console.log(`dist-single/index.html written: ${kb} KB (${scripts} script, ${styles} stylesheet inlined)`);
+console.log(`${outArg ? outPath : 'dist-single/' + basename(outPath)} written: ${kb} KB (${scripts} script, ${styles} stylesheet inlined)`);
