@@ -25,6 +25,11 @@ type ActionId = ToastAction['id'];
 const TOAST_ICON: Record<ToastKind, IconName> = { info: 'info', error: 'warn', good: 'check' };
 const TOAST_MS: Record<ToastKind, number> = { info: 3200, error: 2600, good: 3000 };
 const TOAST_MAX = 3;
+/**
+ * Longest a plain toast waits for milestone or moment banners (ms): about one banner (4.6 s). A longer run of banners
+ * (a city that crosses several milestones at once) lets the toasts out over the later ones rather than starve them.
+ */
+export const QUIET_MAX_MS = 5000;
 const ACTION_ICON: Record<ActionId, IconName> = { undo: 'undo', watch: 'eye', map: 'layers', export: 'save' };
 
 /** What a toast's button does (Undo, Watch; EXPANSION §2.9), wired by the UI root. */
@@ -39,6 +44,7 @@ export interface ToastActionHooks {
 interface ToastEntry {
   el: HTMLElement;
   text: string;
+  kind: ToastKind;
   count: number;
   countEl: HTMLElement;
   timer: number;
@@ -89,10 +95,15 @@ export class Toasts {
   held: () => boolean = () => false;
   /**
    * True while a milestone or moment banner shows: plain (no button) non-error toasts wait and show after it, and the
-   * ones on screen step aside, so the stack never prints over the banner's kicker and title. A toast with a button
-   * (Undo, Watch …) still shows where it would: its window runs and the finger expects it there.
+   * ones on screen step back into the queue (they show again after it, never time out unseen), so the stack never
+   * prints over the banner's kicker and title. A toast with a button (Undo, Watch …) and an error still show where
+   * they would: a window runs and the finger expects it there. Held for at most QUIET_MAX_MS of banners in a row.
    */
   quiet: () => boolean = () => false;
+  /** Milliseconds clock of the quiet rule (tests swap in a fake one). */
+  now: () => number = () => performance.now();
+  /** When the current run of banners began (`now()`), −1 with none on screen. */
+  private quietSince = -1;
   /** Toast buttons; without hooks an action toast shows as plain text. */
   hooks: ToastActionHooks | null = null;
 
@@ -100,8 +111,24 @@ export class Toasts {
     this.el = h('div', { class: 'cc-toasts', role: 'status', 'aria-live': 'polite' });
   }
 
+  /** The quiet rule applies now: a banner shows, and the run of banners began less than QUIET_MAX_MS ago. */
+  private quietNow(): boolean {
+    if (!this.quiet()) {
+      this.quietSince = -1;
+      return false;
+    }
+    const now = this.now();
+    if (this.quietSince < 0) this.quietSince = now;
+    return now - this.quietSince < QUIET_MAX_MS;
+  }
+
+  /** A plain toast: no button (or no hooks to run one) and not an error. The quiet rule moves only these. */
+  private plain(kind: ToastKind, action?: ToastAction): boolean {
+    return kind !== 'error' && !(action && this.hooks);
+  }
+
   push(text: string, kind: ToastKind = 'info', action?: ToastAction): void {
-    if (kind !== 'error' && (this.held() || (!(action && this.hooks) && this.quiet()))) {
+    if (kind !== 'error' && (this.held() || (this.plain(kind, action) && this.quietNow()))) {
       const w = action ? undefined : this.waiting.find((t) => t.text === text && !t.action);
       if (w) w.count++;
       else {
@@ -133,7 +160,7 @@ export class Toasts {
       h('span', { class: 'cc-toast-text', text }),
       countEl,
     );
-    const entry: ToastEntry = { el, text, count: 1, countEl, timer: 0 };
+    const entry: ToastEntry = { el, text, kind, count: 1, countEl, timer: 0 };
     if (action && this.hooks) {
       entry.action = action;
       const btn = h(
@@ -167,9 +194,10 @@ export class Toasts {
   /** Per frame (cheap): hide live toasts while held, release the waiting ones once nothing full-screen is up. */
   flush(): void {
     const held = this.held();
-    const quiet = !held && this.quiet();
+    const quiet = this.quietNow() && !held;
     setClass(this.el, 'is-held', held);
     setClass(this.el, 'is-quiet', quiet);
+    if (quiet) this.stepAside();
     // An action that can no longer run (undo window closed, launch gone) takes its toast with it.
     if (this.hooks) for (const t of this.live) if (t.action && !this.hooks.alive(t.action.id)) this.dismiss(t, false);
     if (!this.waiting.length || held) return;
@@ -177,7 +205,7 @@ export class Toasts {
     const still: WaitingToast[] = [];
     for (const t of this.waiting.splice(0)) {
       // Under a banner only the toasts with a button come out; the plain ones keep waiting, in order.
-      if (quiet && !(t.action && this.hooks)) {
+      if (quiet && this.plain(t.kind, t.action)) {
         still.push(t);
         continue;
       }
@@ -192,6 +220,23 @@ export class Toasts {
       for (let i = 0; i < t.count; i++) this.push(t.text, t.kind);
     }
     this.waiting.unshift(...still);
+  }
+
+  /** A banner came up: the plain toasts on screen go back to the front of the queue (in order) and show after it. */
+  private stepAside(): void {
+    const back: WaitingToast[] = [];
+    const now = performance.now();
+    for (const t of this.live.slice()) {
+      if (!this.plain(t.kind, t.action)) continue;
+      this.dismiss(t, true);
+      // The same line already waiting folds into this one (it shows once, ×n).
+      const w = this.waiting.findIndex((x) => x.text === t.text && !x.action);
+      const more = w >= 0 ? this.waiting.splice(w, 1)[0].count : 0;
+      back.push({ text: t.text, kind: t.kind, count: t.count + more, at: now });
+    }
+    if (!back.length) return;
+    this.waiting.unshift(...back);
+    while (this.waiting.length > TOAST_MAX) this.waiting.shift();
   }
 
   private arm(t: ToastEntry, kind: ToastKind): void {

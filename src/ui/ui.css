@@ -1028,11 +1028,6 @@ body {
   display: none;
 }
 
-/* A milestone or moment banner shows: plain toasts step aside (they wait in feedback.ts); Undo and Watch stay. */
-.cc-toasts.is-quiet .cc-toast:not([data-kind='error']):not(.has-act) {
-  display: none;
-}
-
 .cc-toast {
   --c: 8px;
   --accent: var(--cc-cyan);

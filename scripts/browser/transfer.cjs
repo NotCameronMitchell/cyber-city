@@ -191,6 +191,11 @@ module.exports = async function transfer({ L, browser, url, fixture, check, out 
     await L.tap(s, '#cc-confirm [data-act="ok"]');
     await s.page.waitForFunction(() => window.cc.game.world.region === 5, null, { timeout: 40000 });
     await L.sleep(1500);
+    // The notice is a plain toast: under the milestone banners this fixture's city crosses on load it waits up to
+    // QUIET_MAX_MS (5 s, feedback.ts) and then shows.
+    await s.page
+      .waitForFunction(() => [...document.querySelectorAll('.cc-toast')].some((e) => /lower detail/i.test(e.textContent || '')), null, { timeout: 12000 })
+      .catch(() => undefined);
     const st = await L.state(s.page);
     const toasts = await L.texts(s.page, '.cc-toast');
     await shot(s, '5-five-handheld');

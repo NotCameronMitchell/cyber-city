@@ -9,7 +9,7 @@ import { slotRect } from '../src/game/districts/slots';
 import { Game } from '../src/game/game';
 import type { Region } from '../src/game/types';
 import { World } from '../src/game/world';
-import { Toasts } from '../src/ui/feedback';
+import { QUIET_MAX_MS, Toasts } from '../src/ui/feedback';
 import { StoryUI } from '../src/ui/story/storyUI';
 import { TIPS, Tips, tipText } from '../src/ui/tips';
 
@@ -210,7 +210,7 @@ describe('S9fix 2: plain toasts wait while a milestone banner shows', () => {
     expect(texts.join('|')).toMatch(/Power out in Old Tower[\s\S]*\|[\s\S]*Street ×4/);
   });
 
-  it('errors and toasts with a button (Undo, Watch) still show under the banner; the plain ones step aside (is-quiet)', () => {
+  it('errors and toasts with a button (Undo, Watch) still show under the banner; the plain ones step back into the queue', () => {
     vi.useFakeTimers();
     const toasts = new Toasts();
     toasts.hooks = { run: () => undefined, alive: () => true, left: () => 10 };
@@ -223,17 +223,43 @@ describe('S9fix 2: plain toasts wait while a milestone banner shows', () => {
     toasts.push('Plain under the banner', 'info');
     expect(live(toasts)).toHaveLength(3);
     toasts.flush();
-    // The CSS (.cc-toasts.is-quiet) hides the plain toast already on screen; Undo and the error stay visible.
+    // The plain toast already on screen leaves the stack (it waits, it does not time out unseen); Undo and the error stay.
     expect(isQuiet(toasts)).toBe(true);
-    expect(live(toasts).map(textOf).join('|')).not.toContain('Plain under the banner');
+    const under = live(toasts).map(textOf).join('|');
+    expect(under).not.toContain('Plain');
+    expect(under).toContain('Street ×12');
+    expect(under).toContain('Not enough credits');
+    // Ten seconds of banner time would have timed the plain toast out had it stayed on screen hidden.
+    vi.advanceTimersByTime(3000);
     banner = false;
     toasts.flush();
-    // Out after the banner (the stack keeps its three; the oldest plain toast makes room, Undo stays).
+    // Both plain toasts come out after the banner, oldest first; the stack keeps three and Undo stays.
     const after = live(toasts).map(textOf).join('|');
-    expect(after).toContain('Plain under the banner');
+    expect(after).toMatch(/Plain before the banner[\s\S]*\|[\s\S]*Plain under the banner/);
     expect(after).toContain('Street ×12');
-    expect(after).toContain('Not enough credits');
     expect(live(toasts)).toHaveLength(3);
+  });
+
+  it('a run of banners holds plain toasts for at most QUIET_MAX_MS, then lets them out (a load that crosses many milestones)', () => {
+    vi.useFakeTimers();
+    const toasts = new Toasts();
+    let t = 0;
+    toasts.now = () => t;
+    toasts.quiet = () => true; // banner after banner
+    toasts.push('Big city, small screen: lower detail is on', 'info');
+    toasts.flush();
+    expect(live(toasts)).toHaveLength(0);
+    t = QUIET_MAX_MS - 1;
+    toasts.flush();
+    expect(live(toasts)).toHaveLength(0);
+    t = QUIET_MAX_MS;
+    toasts.flush();
+    expect(live(toasts).map(textOf).join('|')).toContain('lower detail is on');
+    // It stays out while the same run of banners goes on (no step back again), and new toasts show at once.
+    t += 2000;
+    toasts.flush();
+    toasts.push('Street ×3', 'info');
+    expect(live(toasts)).toHaveLength(2);
   });
 
   it('held (a card) still wins over quiet: nothing plain comes out until both are clear', () => {
@@ -254,12 +280,13 @@ describe('S9fix 2: plain toasts wait while a milestone banner shows', () => {
     expect(live(toasts)).toHaveLength(1);
   });
 
-  it('the banner hook is the milestone banner (ui.ts) and the CSS hides only plain toasts', async () => {
+  it('the banner hook is the milestone banner (ui.ts); no CSS hides a toast (nothing times out unseen)', async () => {
     expect(SRC['../src/ui/ui.ts']).toContain('this.toasts.quiet = () => this.banner.isShowing;');
     // CSS comes back empty through Vite's ?raw in vitest: read the file (as s9-ui.test.ts does).
     const fsName = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(p: URL, enc: string): string };
-    expect(fs.readFileSync(new URL('../src/ui/ui.css', import.meta.url), 'utf8')).toMatch(/\.cc-toasts\.is-quiet \.cc-toast:not\(\[data-kind='error'\]\):not\(\.has-act\) \{\s*display: none;\s*\}/);
+    expect(fs.readFileSync(new URL('../src/ui/ui.css', import.meta.url), 'utf8')).not.toContain('is-quiet');
+    expect(QUIET_MAX_MS).toBeGreaterThanOrEqual(4600); // one banner's span
   });
 });
 

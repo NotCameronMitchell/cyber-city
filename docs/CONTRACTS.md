@@ -263,8 +263,10 @@ counting); `render/art/`: `kit.ts`, `styles.ts`, `faction.ts`,
 City map: `StoryUI.mapOpen` (wired to `cityMap.isOpen`) holds a new banner,
 and `StoryUI.parkBanner()` (called when the map opens) parks a showing one
 until the map closes. Plain toasts wait while the milestone banner shows
-(`Toasts.quiet`, wired to `MilestoneBanner.isShowing`); errors and toasts
-with an action still show. Tips read "Click" on a mouse
+(`Toasts.quiet`, wired to `MilestoneBanner.isShowing`) and the ones on screen
+step back into the queue (none times out unseen); errors and toasts with an
+action still show, and a run of banners holds them at most `QUIET_MAX_MS`
+(5 s). Tips read "Click" on a mouse
 (`MOUSE_QUERY` = `(hover: hover) and (pointer: fine)`, `Tips.mouse`) and the
 frame tip names the district it fires in (`Tips.show('frame', name)`);
 `tipText(id, {mouse, frames})` is the pure copy.
