@@ -25,7 +25,7 @@ import {
   pendingExpired,
 } from '../../src/game/story/pacing';
 import type { Card } from '../../src/game/story/types';
-import type { StoryPace } from '../../src/game/types';
+import type { ActionPlan, StoryPace } from '../../src/game/types';
 import type { World } from '../../src/game/world';
 import { flatWorld } from '../helpers';
 import { headlessGame, readWaiting } from './harness';
@@ -465,6 +465,27 @@ describe('beats (§5.0)', () => {
     g.preview = null;
     g.story.update(0.1, false);
     expect(g.world.story.waiting?.card).toBe('ch2.sallow');
+  });
+
+  it("a beat does not wait for a mouse hover's ghost (a PC holding a build tool over the map), only for a gesture", () => {
+    const g = inChapter(2, []);
+    const ghost: ActionPlan = { tool: 'road', tiles: [], cost: 0, valid: true };
+    g.setPreview(ghost, true); // input's hover preview under a resting cursor
+    expect(g.previewIsHover).toBe(true);
+    g.story.update(30, false);
+    expect(g.world.story.waiting?.card).toBe('ch2.sallow');
+    // A drag (or a plan waiting for its check mark) is a gesture: the next beat waits for it.
+    const h = inChapter(2, []);
+    h.setPreview(ghost, true);
+    h.setPreview({ ...ghost, tiles: [{ x: 1, y: 1, ok: true }] });
+    expect(h.previewIsHover).toBe(false);
+    h.story.update(30, false);
+    expect(h.world.story.waiting).toBeNull();
+    h.preview = ghost; // set directly (Game.commit's pending ghost): not a hover
+    expect(h.previewIsHover).toBe(false);
+    h.setPreview(null);
+    h.story.update(0.1, false);
+    expect(h.world.story.waiting?.card).toBe('ch2.sallow');
   });
 
   it('a conditional beat fires once its chapter has run 360 d', () => {

@@ -182,6 +182,11 @@ export interface DirectorHost {
   readonly world: World;
   /** The in-progress gesture; beats wait while one is live. */
   readonly preview?: unknown;
+  /**
+   * `preview` is only a mouse hover's ghost (a PC holding a build tool over the map): beats do not wait for it, or a
+   * PC player who keeps a tool in hand would never see a story card (MEGACITY Step 9, S9e).
+   */
+  readonly previewIsHover?: boolean;
   /** Player settings: the story pace is read live, so a change applies at once (missing = 'relaxed'). */
   readonly settings?: { readonly storyPace?: StoryPace };
 }
@@ -863,7 +868,7 @@ export class StoryDirector implements EffectHost {
     const justClosed = this.justClosed;
     this.justClosed = false;
     if (st.open || this.charterOpen || this.applying) return;
-    if (this.host.preview) return;
+    if (this.host.preview && !this.host.previewIsHover) return;
     const next = this.nextFront();
     if (!next) return;
     const card = this.cardFor(next.card);

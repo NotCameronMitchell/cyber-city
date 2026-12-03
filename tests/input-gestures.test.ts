@@ -854,6 +854,9 @@ describe('the hover pick for the tooltips (§14.2): input.ts, at most every 100 
     move(p.x + 40, p.y);
     input.update(0.016);
     expect(picks.at(-1)).toBeNull();
+    // Its ghost is a hover, not a gesture (story cards do not wait for it: director tryOpenFront).
+    expect(game.preview).not.toBeNull();
+    expect(game.previewIsHover).toBe(true);
     game.setTool('inspect');
     now += 200;
     move(p.x, p.y);

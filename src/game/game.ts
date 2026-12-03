@@ -383,6 +383,8 @@ export class Game {
   selected: Selection | null = null;
   /** Live preview of the in-progress gesture, set by input, drawn by renderer. */
   preview: ActionPlan | null = null;
+  /** The plan a mouse hover set as `preview` (a build tool's ghost under a resting cursor), else null. */
+  private hoverPlan: ActionPlan | null = null;
   settings: Settings;
   /** Visual clock in seconds (advances with sim speed; drives the day/night cycle). */
   clock = DAY_CYCLE_SECONDS * 0.85;
@@ -732,9 +734,18 @@ export class Game {
     this.preview = null;
   }
 
-  /** Set (or clear) the live preview the renderer draws. */
-  setPreview(plan: ActionPlan | null) {
+  /**
+   * Set (or clear) the live preview the renderer draws. `hover`: it is only a mouse hover's ghost (a PC holding a build
+   * tool over the map), not a gesture, so story cards do not wait for it (`previewIsHover`).
+   */
+  setPreview(plan: ActionPlan | null, hover = false) {
     this.preview = plan;
+    this.hoverPlan = hover ? plan : null;
+  }
+
+  /** `preview` is a mouse hover's ghost, not a live gesture or a plan waiting for ✓ (DirectorHost). */
+  get previewIsHover(): boolean {
+    return this.preview !== null && this.preview === this.hoverPlan;
   }
 
   /**

@@ -1473,7 +1473,7 @@ export class InputController {
     if (!force && this.hoverShown && t.x === this.hoverTile.x && t.y === this.hoverTile.y) return;
     this.hoverTile.x = t.x;
     this.hoverTile.y = t.y;
-    this.game.setPreview(this.game.plan(t, t));
+    this.game.setPreview(this.game.plan(t, t), true);
     this.hoverShown = true;
   }
 
