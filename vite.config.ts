@@ -15,6 +15,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     setupFiles: ['tests/setup.ts'],
+    // A time limit only catches a hung test: correctness is asserted, and speed budgets live in the 'timing'
+    // project. Several tests build 5×5 regions or run sim years and take 2–4 s here, so the 5 s default
+    // timed out on GitHub's slower Pages runner.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     // Two projects: the wall-clock budget files (MEGACITY §11.1 in Node) run after every other file, one at a time,
     // so the parallel suite's load is not measured as the game's cost; the rest run in parallel as before.
     projects: [
