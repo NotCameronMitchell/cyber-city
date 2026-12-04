@@ -1,5 +1,7 @@
 # Cyber City
 
+**Play it:** https://notcameronmitchell.github.io/cyber-city/ (on a phone, add it to the home screen to play offline).
+
 An isometric city builder set in a rain-soaked, neon-lit future, made for
 phones first. Lay streets, zone hab blocks, market strips and fab districts,
 keep the power grid alive, and grow a settlement into a glowing megacity.
@@ -113,7 +115,9 @@ caching and installing need the hosted build.
 
 `.github/workflows/deploy.yml` runs on every push to `main` (or by hand from
 the Actions tab): it installs with `npm ci`, runs the tests, builds and
-publishes `dist/` to GitHub Pages.
+publishes `dist/` to GitHub Pages. The wall-clock budget tests (the vitest
+`timing` project) run for information only, since a shared runner's speed is
+not the game's, so they never block a release.
 
 One-time setup: in the repository go to **Settings → Pages** and set
 **Source** to **GitHub Actions**. The build uses relative paths (`base: './'`),
